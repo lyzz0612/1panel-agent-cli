@@ -50,7 +50,7 @@ impl PanelClient {
             .cookie_store(true)
             .cookie_provider(jar.clone())
             .timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS))
-            .user_agent("1panel-cli");
+            .user_agent("1panel-agent-cli");
         let mut headers = HeaderMap::new();
         let language = std::env::var(crate::config::ENV_LANGUAGE).unwrap_or_else(|_| "zh".into());
         headers.insert(

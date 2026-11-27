@@ -196,7 +196,7 @@ pub fn api_call(profile: &str, method: ApiMethod, path: &str, body: Option<&str>
         ApiMethod::Delete => client.delete(&full)?,
     };
     let status = resp.status();
-    if std::env::var("PANEL_CLI_DEBUG").is_ok() {
+    if std::env::var("PANEL_AGENT_CLI_DEBUG").is_ok() {
         eprintln!("[debug] {method:?} {full} -> {status}");
         eprintln!("[debug] 凭据模式: {}", session.auth_mode_label());
     }

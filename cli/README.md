@@ -1,6 +1,6 @@
-# 1Panel CLI v0.5.0
+# 1panel-agent-cli v0.6.0
 
-`1panel-cli` 是 1Panel v2 面板的命令行客户端,纯 Rust 实现、单文件无运行时依赖。
+`1panel-agent-cli` 是 1Panel v2 面板的命令行客户端,纯 Rust 实现、单文件无运行时依赖。
 项目级功能与完整命令表见仓库根目录的 [`README.md`](../README.md) 与 [`commands.md`](../commands.md);本文只写 CLI 自身的构建、凭据与行为约定。
 
 ## 构建
@@ -8,7 +8,7 @@
 ```sh
 cd cli
 cargo build --release --locked
-# 产物: target/release/1panel-cli(Windows 为 1panel-cli.exe)
+# 产物: target/release/1panel-agent-cli(Windows 为 1panel-agent-cli.exe)
 ```
 
 ## 凭据
@@ -45,20 +45,20 @@ API Key 模式下不发送 CSRF 头 —— 面板在 `API_AUTH=true` 时已豁�
 ## 本地文件
 
 ```
-~/.config/1panel-cli/<profile>.json      凭据(0600;可能含 API Key 明文)
-~/.config/1panel-cli/upgrade-history.jsonl   容器升级前镜像引用记录
+~/.config/1panel-agent-cli/<profile>.json      凭据(0600;可能含 API Key 明文)
+~/.config/1panel-agent-cli/upgrade-history.jsonl   容器升级前镜像引用记录
 ```
 
-Windows 上为 `%APPDATA%\1panel-cli\`。
+Windows 上为 `%APPDATA%\1panel-agent-cli\`。
 
 ## 常用
 
 ```sh
-1panel-cli doctor                         # 七项环境检查
-1panel-cli container updates              # 谁有新版本
-1panel-cli container upgrade app --dry-run
-1panel-cli container upgrade app --wait
-1panel-cli task wait <id>
-1panel-cli skill install                  # 装到 ~/.agents/skills 与 ~/.claude/skills
-1panel-cli api get core/auth/current
+1panel-agent-cli doctor                         # 七项环境检查
+1panel-agent-cli container updates              # 谁有新版本
+1panel-agent-cli container upgrade app --dry-run
+1panel-agent-cli container upgrade app --wait
+1panel-agent-cli task wait <id>
+1panel-agent-cli skill install                  # 装到 ~/.agents/skills 与 ~/.claude/skills
+1panel-agent-cli api get core/auth/current
 ```

@@ -89,9 +89,24 @@ POST /files/move/stop
 - 面板设置新增 `AllowIPTrustedProxies`,API 设置页新增 `apiTrustedProxies`(仅影响服务端解析客户端 IP,不影响 CLI)。
 - Dashboard 新增 NPU/GPU 字段(`npuData`、`pciBdfAddress` 等),纯响应扩展,不破坏解析。
 
-## v0.5.0 的变化:移除终端 WebSocket 通道
+## v0.6.0 的变化
 
-v0.4.x 曾提供 `exec`(经 `/hosts/terminal/local` 在面板本机执行单行命令)。v0.5.0 起**整体移除**:
+### 改名:工具、仓库、安装位置
+
+工具与仓库由 `1panel-cli` 更名为 **`1panel-agent-cli`**,以准确表达它面向 agent 而非人机交互:
+
+| 项 | 旧 | 新 |
+|---|---|---|
+| 可执行文件 | `1panel-cli` | `1panel-agent-cli`(Windows 加 `.exe`) |
+| skill 目录 | `~/.agents/skills/1panel-cli` | `~/.agents/skills/1panel-agent-cli` |
+| 凭据目录 | `~/.config/1panel-cli` | `~/.config/1panel-agent-cli` |
+| Release 产物 | `1panel-skill*.zip` | `1panel-agent-skill*.zip` |
+
+旧凭据目录**不会**自动迁移;若此前已 `login` 过,需重新 `login` 或 `key use` 一次。
+
+### 移除终端 WebSocket 通道
+
+v0.4.x 曾提供 `exec`(经 `/hosts/terminal/local` 在面板本机执行单行命令),0.6.0 起**整体移除**:
 
 - 面板的终端 WS 是「任意命令执行」通道,无法按语义分类,因此也无法纳入审批分级;
 - 它依赖面板「设置 → 终端 → SSH 本地连接」凭据(CLI 侧还要 `LINUX_SSH_USER/PWD` 明文 SSH 口令);
@@ -100,7 +115,7 @@ v0.4.x 曾提供 `exec`(经 `/hosts/terminal/local` 在面板本机执行单行�
 
 因此本报告不再记录 `/hosts/terminal/*` 与 `/settings/ssh*` 的兼容性细节。
 
-## API Key 鉴权(v0.5.0 新增)
+## API Key 鉴权(0.6.0 新增)
 
 面板 dev-v2 的运行时代码(`core/app/auth/api_auth.go`)决定:
 

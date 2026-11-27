@@ -86,7 +86,7 @@ pub fn use_key(profile: &str, opts: &UseOptions) -> Result<()> {
     );
     println!("  签名版本  : {}", auth.sign_version().as_str());
     println!("  凭据文件  : {}", path.display());
-    println!("\n建议先跑一次自检: 1panel-cli doctor");
+    println!("\n建议先跑一次自检: 1panel-agent-cli doctor");
     Ok(())
 }
 
@@ -141,7 +141,7 @@ pub fn create(profile: &str, opts: &CreateOptions, show_secret: bool) -> Result<
     println!("  status    : {}", item["status"].as_str().unwrap_or(""));
     println!("  ip 白名单 : {}", item["ipWhiteList"].as_str().unwrap_or(""));
     if secret.is_empty() {
-        println!("  secret    : (面板未返回明文,可用 1panel-cli key reveal <id> --revision <n> 取回)");
+        println!("  secret    : (面板未返回明文,可用 1panel-agent-cli key reveal <id> --revision <n> 取回)");
     } else if show_secret {
         println!("  secret    : {secret}");
     } else {
@@ -153,7 +153,7 @@ pub fn create(profile: &str, opts: &CreateOptions, show_secret: bool) -> Result<
     let id = item["id"].as_str().unwrap_or("");
     if !id.is_empty() {
         println!(
-            "\n接入本机: 1panel-cli key use --url <面板地址> --key '<secret>' --key-id {id}"
+            "\n接入本机: 1panel-agent-cli key use --url <面板地址> --key '<secret>' --key-id {id}"
         );
     }
     Ok(())

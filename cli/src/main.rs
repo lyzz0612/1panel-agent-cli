@@ -25,7 +25,7 @@ use commands::ApiMethod;
 
 #[derive(Parser)]
 #[command(
-    name = "1panel-cli",
+    name = "1panel-agent-cli",
     version,
     about = "登录并调用 1Panel 面板 Web 服务的命令行工具",
     after_help = "示例:\n  login       读取 .env 中的账号信息登录面板\n  status      检查当前登录状态\n  api get core/auth/current  调用面板 API"

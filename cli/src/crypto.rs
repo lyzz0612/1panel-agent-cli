@@ -47,9 +47,9 @@ pub fn encrypt_password(password: &str, public_key_pem: &str) -> Result<String> 
     ))
 }
 
-/// Optional debug helpers (behind PANEL_CLI_DEBUG env var).
+/// Optional debug helpers (behind PANEL_AGENT_CLI_DEBUG env var).
 pub fn debug_public_key(public_key_pem: &str) {
-    if std::env::var("PANEL_CLI_DEBUG").is_ok() {
+    if std::env::var("PANEL_AGENT_CLI_DEBUG").is_ok() {
         eprintln!("[debug] public key PEM:\n{public_key_pem}");
     }
 }

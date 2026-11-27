@@ -1,14 +1,14 @@
-# tech-1panel-cli v0.5.0 — 1Panel v2 面板管理 Skill + CLI
+# 1panel-agent-cli v0.6.0 — 1Panel v2 面板管理 Skill + CLI
 
-通过命令行工具 `1panel-cli` 管理 [1Panel](https://1panel.cn) 面板。所有操作均通过面板官方 API 完成,效果与面板管理页面一致。
+通过命令行工具 `1panel-agent-cli` 管理 [1Panel](https://1panel.cn) 面板。所有操作均通过面板官方 API 完成,效果与面板管理页面一致。
 
 当前验证基线为 **1Panel dev-v2**,同时兼容 v2.2.5 及更早稳定版的部分接口。详细审计见 [`references/compatibility-dev-v2.md`](references/compatibility-dev-v2.md)。
 
 项目同时提供:
 
 - **Agent Skill**:符合 [Agent Skills](https://opencode.ai/docs/skills/) 标准的 `SKILL.md`,可直接用于 Claude Code 等工具,让 AI 通过 CLI 安全地完成面板运维。
-- **Rust CLI**:`1panel-cli` 可执行文件,纯 Rust 实现,单文件无运行时依赖。
-- **自动发布**:GitHub Actions 构建 Linux x86_64 / aarch64、Windows x86_64、macOS(Intel / Apple Silicon)二进制,打包为 `1panel-skill*.zip` 发布到 Releases。
+- **Rust CLI**:`1panel-agent-cli` 可执行文件,纯 Rust 实现,单文件无运行时依赖。
+- **自动发布**:GitHub Actions 构建 Linux x86_64 / aarch64、Windows x86_64、macOS(Intel / Apple Silicon)二进制,打包为 `1panel-agent-skill*.zip` 发布到 Releases。
 
 ## 设计取向
 
@@ -40,20 +40,20 @@
 
 ### 方式一:从 Releases 下载(推荐)
 
-打开 [Releases](https://github.com/lyzz0612/1panel-cli/releases),按平台下载:
+打开 [Releases](https://github.com/lyzz0612/1panel-agent-cli/releases),按平台下载:
 
 | 文件 | 平台 |
 |---|---|
-| `1panel-skill.zip` | Linux x86_64 |
-| `1panel-skill-aarch64.zip` | Linux aarch64 |
-| `1panel-skill-windows.zip` | Windows x86_64 |
-| `1panel-skill-macos.zip` | macOS Apple Silicon (aarch64) |
-| `1panel-skill-macos-intel.zip` | macOS Intel (x86_64) |
+| `1panel-agent-skill.zip` | Linux x86_64 |
+| `1panel-agent-skill-aarch64.zip` | Linux aarch64 |
+| `1panel-agent-skill-windows.zip` | Windows x86_64 |
+| `1panel-agent-skill-macos.zip` | macOS Apple Silicon (aarch64) |
+| `1panel-agent-skill-macos-intel.zip` | macOS Intel (x86_64) |
 
 解压后结构:
 
 ```
-1panel-skill/
+1panel-agent-skill/
 ├── SKILL.md
 ├── commands.md
 ├── README.md
@@ -62,26 +62,26 @@
 │   ├── compatibility-dev-v2.md
 │   └── api-dev-v2.json
 └── bin/
-    ├── 1panel-cli        # Windows 为 1panel-cli.exe
+    ├── 1panel-agent-cli        # Windows 为 1panel-agent-cli.exe
     └── .env.example
 ```
 
 ### 方式二:源码构建
 
 ```sh
-git clone https://github.com/lyzz0612/1panel-cli.git
-cd 1panel-cli/cli
+git clone https://github.com/lyzz0612/1panel-agent-cli.git
+cd 1panel-agent-cli/cli
 cargo build --release --locked
-# 产物: cli/target/release/1panel-cli(Windows 为 1panel-cli.exe)
+# 产物: cli/target/release/1panel-agent-cli(Windows 为 1panel-agent-cli.exe)
 ```
 
 ### 装到 agent(推荐用自带命令)
 
 ```sh
-1panel-cli skill install                        # 用户级,装到 ~/.agents/skills 与 ~/.claude/skills
-1panel-cli skill install --target claude        # 只装 Claude Code
-1panel-cli skill install --project              # 装到当前目录(项目级)
-1panel-cli skill list                           # 查看已安装
+1panel-agent-cli skill install                        # 用户级,装到 ~/.agents/skills 与 ~/.claude/skills
+1panel-agent-cli skill install --target claude        # 只装 Claude Code
+1panel-agent-cli skill install --project              # 装到当前目录(项目级)
+1panel-agent-cli skill list                           # 查看已安装
 ```
 
 Skill 内容随二进制编译,`skill install` 装出来的版本必然与当前 CLI 版本一致,可反复执行(覆盖写入)。
@@ -90,21 +90,21 @@ Skill 内容随二进制编译,`skill install` 装出来的版本必然与当前
 
 ```sh
 # 1) 在面板「设置 → API 接口」创建 key,或直接用 CLI 创建(需已有会话或 key)
-1panel-cli login                                   # 先用账号登录一次
-1panel-cli key create --name agent \
+1panel-agent-cli login                                   # 先用账号登录一次
+1panel-agent-cli key create --name agent \
   --ip-whitelist 203.0.113.7 --show-secret         # 白名单必填,详见下方说明
 
 # 2) 把 key 接入本机
-1panel-cli key use --url https://panel.example.com:41394 \
+1panel-agent-cli key use --url https://panel.example.com:41394 \
   --key '<刚才的 secret>' --key-id <key 的 id>
 
 # 3) 自检
-1panel-cli doctor
+1panel-agent-cli doctor
 
 # 4) 常用命令
-1panel-cli container updates                       # 谁有新版本
-1panel-cli container upgrade app --dry-run         # 先看计划
-1panel-cli container upgrade app --wait            # 提交并等待结果
+1panel-agent-cli container updates                       # 谁有新版本
+1panel-agent-cli container upgrade app --dry-run         # 先看计划
+1panel-agent-cli container upgrade app --wait            # 提交并等待结果
 ```
 
 ## API Key 的三条硬约束(必读)
@@ -138,20 +138,20 @@ CLI 启动时依次从当前目录、可执行文件所在目录查找 `.env`,�
 ## 安全说明
 
 - `.env` 可能包含面板密码或 API Key 明文,**请勿提交到版本库**。
-- `key use` 会把 key 写入 `~/.config/1panel-cli/<profile>.json`(权限 0600)。
+- `key use` 会把 key 写入 `~/.config/1panel-agent-cli/<profile>.json`(权限 0600)。
 - `api` 命令的响应默认脱敏:命中 `password` / `apikey` / `token` / `secret` / 私钥等字段输出为 `***REDACTED***`。
-- `container upgrade` 会在 `~/.config/1panel-cli/upgrade-history.jsonl` 记录升级前的镜像引用,便于事后追查。
+- `container upgrade` 会在 `~/.config/1panel-agent-cli/upgrade-history.jsonl` 记录升级前的镜像引用,便于事后追查。
 
 ## 仓库结构
 
 ```
-tech-1panel-cli/
+1panel-agent-cli/
 ├── SKILL.md               # 技能主体(触发条件、环境检查、命令速查、关键约定)
 ├── commands.md            # 完整命令速查表
 ├── .env.example           # 配置模板
 ├── references/            # dev-v2 API 清单与兼容性审计
 ├── scripts/               # API 清单生成器
-├── cli/                   # 1panel-cli Rust 源码
+├── cli/                   # 1panel-agent-cli Rust 源码
 │   ├── src/
 │   ├── Cargo.toml
 │   └── README.md

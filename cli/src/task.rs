@@ -115,7 +115,7 @@ pub fn wait_with(
     loop {
         if started.elapsed() > timeout {
             return Err(anyhow!(
-                "等待任务 {task_id} 超时({timeout_secs}s)。任务可能仍在执行,可用 `1panel-cli task list` 复查。"
+                "等待任务 {task_id} 超时({timeout_secs}s)。任务可能仍在执行,可用 `1panel-agent-cli task list` 复查。"
             ));
         }
         match fetch(client, task_id)? {

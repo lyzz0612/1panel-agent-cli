@@ -27,28 +27,28 @@ jobs:
           - os: ubuntu-latest
             arch: linux-x86_64
             target: x86_64-unknown-linux-gnu
-            bin: 1panel-cli
-            artifact: 1panel-skill
+            bin: 1panel-agent-cli
+            artifact: 1panel-agent-skill
           - os: ubuntu-24.04-arm
             arch: linux-aarch64
             target: aarch64-unknown-linux-gnu
-            bin: 1panel-cli
-            artifact: 1panel-skill-aarch64
+            bin: 1panel-agent-cli
+            artifact: 1panel-agent-skill-aarch64
           - os: ubuntu-latest
             arch: windows-x86_64
             target: x86_64-pc-windows-gnu
-            bin: 1panel-cli.exe
-            artifact: 1panel-skill-windows
+            bin: 1panel-agent-cli.exe
+            artifact: 1panel-agent-skill-windows
           - os: macos-latest
             arch: macos-aarch64
             target: aarch64-apple-darwin
-            bin: 1panel-cli
-            artifact: 1panel-skill-macos
+            bin: 1panel-agent-cli
+            artifact: 1panel-agent-skill-macos
           - os: macos-latest
             arch: macos-x86_64
             target: x86_64-apple-darwin
-            bin: 1panel-cli
-            artifact: 1panel-skill-macos-intel
+            bin: 1panel-agent-cli
+            artifact: 1panel-agent-skill-macos-intel
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -73,14 +73,14 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ matrix.target }}-cargo-
 
-      - name: Build 1panel-cli (release)
+      - name: Build 1panel-agent-cli (release)
         working-directory: cli
         run: cargo build --release --locked --target ${{ matrix.target }}
 
-      - name: Assemble 1panel-skill.zip
+      - name: Assemble 1panel-agent-skill.zip
         run: |
           set -euxo pipefail
-          STAGE="1panel-skill"
+          STAGE="1panel-agent-skill"
           rm -rf "$STAGE" "${{ matrix.artifact }}.zip"
           mkdir -p "$STAGE/bin" "$STAGE/references"
           cp SKILL.md commands.md README.md .env.example "$STAGE/"
@@ -90,7 +90,7 @@ jobs:
           chmod +x "$STAGE/bin/${{ matrix.bin }}"
           python3 - <<'PYEOF'
           import os, zipfile
-          src, out = "1panel-skill", "${{ matrix.artifact }}.zip"
+          src, out = "1panel-agent-skill", "${{ matrix.artifact }}.zip"
           with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
               for root, _, files in os.walk(src):
                   for f in files:
@@ -100,12 +100,12 @@ jobs:
           with zipfile.ZipFile(out) as z:
               names = set(z.namelist())
               required = {
-                  "1panel-skill/SKILL.md",
-                  "1panel-skill/.env.example",
-                  "1panel-skill/bin/.env.example",
-                  "1panel-skill/bin/${{ matrix.bin }}",
-                  "1panel-skill/references/compatibility-dev-v2.md",
-                  "1panel-skill/references/api-dev-v2.json",
+                  "1panel-agent-skill/SKILL.md",
+                  "1panel-agent-skill/.env.example",
+                  "1panel-agent-skill/bin/.env.example",
+                  "1panel-agent-skill/bin/${{ matrix.bin }}",
+                  "1panel-agent-skill/references/compatibility-dev-v2.md",
+                  "1panel-agent-skill/references/api-dev-v2.json",
               }
               missing = required - names
               if missing:
@@ -149,36 +149,36 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
-          name: "1panel-cli ${{ steps.tag.outputs.tag }}"
+          name: "1panel-agent-cli ${{ steps.tag.outputs.tag }}"
           body: |
-            ## 1panel-cli Skill Release
+            ## 1panel-agent-cli Skill Release
 
-            - `1panel-skill.zip` — Linux x86_64
-            - `1panel-skill-aarch64.zip` — Linux aarch64
-            - `1panel-skill-windows.zip` — Windows x86_64
-            - `1panel-skill-macos.zip` — macOS Apple Silicon (aarch64)
-            - `1panel-skill-macos-intel.zip` — macOS Intel (x86_64)
+            - `1panel-agent-skill.zip` — Linux x86_64
+            - `1panel-agent-skill-aarch64.zip` — Linux aarch64
+            - `1panel-agent-skill-windows.zip` — Windows x86_64
+            - `1panel-agent-skill-macos.zip` — macOS Apple Silicon (aarch64)
+            - `1panel-agent-skill-macos-intel.zip` — macOS Intel (x86_64)
 
             解压后目录结构:
             ```
-            1panel-skill/
+            1panel-agent-skill/
             ├── SKILL.md       # skill 主体
             ├── commands.md    # 命令速查表
             ├── README.md
             ├── .env.example   # 配置模板(复制为 .env 并填写)
             ├── references/   # dev-v2 兼容性报告与源码 API 清单
             └── bin/
-                └── 1panel-cli # 可执行文件(Windows 为 1panel-cli.exe)
+                └── 1panel-agent-cli # 可执行文件(Windows 为 1panel-agent-cli.exe)
             ```
 
             本版验证基线:1Panel dev-v2(统一防火墙 API + Docker 端口守护);兼容 v2.2.5 旧防火墙接口。
 
             首次使用(推荐 API Key,无需账号密码):
             ```
-            1panel-cli skill install                    # 装到 ~/.agents/skills 与 ~/.claude/skills
+            1panel-agent-cli skill install                    # 装到 ~/.agents/skills 与 ~/.claude/skills
             # 在 .env 或环境变量中设置 PANEL_URL + PANEL_API_KEY(可选 PANEL_KEY_ID)
-            1panel-cli doctor
-            1panel-cli container updates                # 谁有新版本
+            1panel-agent-cli doctor
+            1panel-agent-cli container updates                # 谁有新版本
             ```
 
             本版要点:API Key 无状态凭据(key 为主、会话并存)、容器 force 升级与任务跟踪、

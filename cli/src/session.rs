@@ -45,10 +45,10 @@ impl Session {
 
 fn config_dir() -> Result<PathBuf> {
     let dir = match dirs::config_dir() {
-        Some(d) => d.join("1panel-cli"),
+        Some(d) => d.join("1panel-agent-cli"),
         None => {
             let home = std::env::var("HOME").map_err(|_| anyhow!("无法确定主目录"))?;
-            PathBuf::from(home).join(".config").join("1panel-cli")
+            PathBuf::from(home).join(".config").join("1panel-agent-cli")
         }
     };
     fs::create_dir_all(&dir)?;
@@ -104,8 +104,8 @@ pub fn delete_session(profile: &str) -> Result<bool> {
 ///
 /// 优先级:
 /// 1. 环境变量 `PANEL_API_KEY`(配合 `PANEL_URL`)—— 适合 CI / 容器内一次性使用,不落盘
-/// 2. profile 文件里的 `auth` 块 —— 由 `1panel-cli key use` 写入
-/// 3. profile 文件里的 cookie 会话 —— 由 `1panel-cli login` 写入
+/// 2. profile 文件里的 `auth` 块 —— 由 `1panel-agent-cli key use` 写入
+/// 3. profile 文件里的 cookie 会话 —— 由 `1panel-agent-cli login` 写入
 pub fn resolve(profile: &str) -> Result<Session> {
     if let Some(secret) = crate::config::env_api_key() {
         let raw_url = crate::config::env_url().ok_or_else(|| {

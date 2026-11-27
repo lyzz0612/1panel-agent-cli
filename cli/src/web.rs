@@ -299,7 +299,7 @@ pub fn ssl(profile: &str, domain: &str, opts: &SslOptions) -> Result<()> {
         opts.provider
     );
     println!("申请完成后运行以下命令启用 HTTPS:");
-    println!("  1panel-cli web https {domain} --enable --ssl-id {ssl_id}");
+    println!("  1panel-agent-cli web https {domain} --enable --ssl-id {ssl_id}");
     Ok(())
 }
 
@@ -537,6 +537,6 @@ pub fn create(profile: &str, domain: &str, opts: &CreateOptions) -> Result<()> {
         .map_err(|e| anyhow!("解析创建网站响应失败: {e}"))?;
     check_code(&resp)?;
     println!("网站已创建: {domain} (alias={alias}, 类型={})", opts.r#type);
-    println!("可运行 `1panel-cli web list` 查看面板实际网站目录");
+    println!("可运行 `1panel-agent-cli web list` 查看面板实际网站目录");
     Ok(())
 }

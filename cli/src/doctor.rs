@@ -29,7 +29,7 @@ pub fn doctor(profile: &str, force: bool) -> Result<()> {
     let total = 7;
     let mut all_ok = true;
 
-    println!("1Panel CLI 环境检查 (profile: {profile})\n");
+    println!("1panel-agent-cli 环境检查 (profile: {profile})\n");
 
     let using_env_key = crate::config::env_api_key().is_some();
 
@@ -138,8 +138,8 @@ pub fn doctor(profile: &str, force: bool) -> Result<()> {
             all_ok = false;
             guidance(&[
                 "两种方式任选其一:",
-                "  1) API Key: 在 .env 写 PANEL_API_KEY(或执行 1panel-cli key use --key ...)",
-                "  2) 账号登录: 执行 1panel-cli login",
+                "  1) API Key: 在 .env 写 PANEL_API_KEY(或执行 1panel-agent-cli key use --key ...)",
+                "  2) 账号登录: 执行 1panel-agent-cli login",
             ]);
         }
         Some(session) => {
@@ -328,11 +328,11 @@ pub fn doctor(profile: &str, force: bool) -> Result<()> {
     println!();
     if all_ok {
         println!("环境检查全部通过,可以开始使用:");
-        println!("  {:<34} 谁有新版本", "1panel-cli container updates");
-        println!("  {:<34} 查看升级计划(不提交)", "1panel-cli container upgrade <name> --dry-run");
-        println!("  {:<34} 提交并等待结果", "1panel-cli container upgrade <name> --wait");
-        println!("  {:<34} 安装到 agent 目录", "1panel-cli skill install");
-        println!("  {:<34} 更多命令", "1panel-cli --help");
+        println!("  {:<34} 谁有新版本", "1panel-agent-cli container updates");
+        println!("  {:<34} 查看升级计划(不提交)", "1panel-agent-cli container upgrade <name> --dry-run");
+        println!("  {:<34} 提交并等待结果", "1panel-agent-cli container upgrade <name> --wait");
+        println!("  {:<34} 安装到 agent 目录", "1panel-agent-cli skill install");
+        println!("  {:<34} 更多命令", "1panel-agent-cli --help");
     } else {
         println!("环境检查未全部通过,请按上面提示修复后重试。");
     }

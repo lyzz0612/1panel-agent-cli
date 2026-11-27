@@ -119,7 +119,7 @@ pub fn login(cfg: &PanelConfig, profile: &str) -> Result<Session> {
     };
 
     let encrypted_password = encrypt_password(&cfg.password, &public_key)?;
-    if std::env::var("PANEL_CLI_DEBUG").is_ok() {
+    if std::env::var("PANEL_AGENT_CLI_DEBUG").is_ok() {
         eprintln!("[debug] encrypted password: {encrypted_password}");
     }
 
@@ -242,7 +242,7 @@ fn handle_captcha(client: &PanelClient, cfg: &PanelConfig) -> Result<(String, St
     let bytes = BASE64
         .decode(b64.as_bytes())
         .map_err(|e| anyhow!("解码验证码图片失败: {e}"))?;
-    let img_path = std::env::temp_dir().join(format!("1panel-cli-captcha-{}.png", cap.captcha_id));
+    let img_path = std::env::temp_dir().join(format!("1panel-agent-cli-captcha-{}.png", cap.captcha_id));
     std::fs::write(&img_path, &bytes)?;
     println!(
         "面板要求输入验证码。验证码图片已保存到: {}",

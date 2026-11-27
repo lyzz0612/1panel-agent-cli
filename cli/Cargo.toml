@@ -1,12 +1,12 @@
 [package]
-name = "panel_cli"
-version = "0.5.0"
+name = "panel_agent_cli"
+version = "0.6.0"
 edition = "2021"
-description = "A CLI tool to login and interact with the 1Panel web panel"
+description = "Agent-oriented CLI for the 1Panel panel: API Key auth, container force upgrade, task tracking"
 license = "MIT"
 
 [[bin]]
-name = "1panel-cli"
+name = "1panel-agent-cli"
 path = "src/main.rs"
 
 [dependencies]

@@ -4,8 +4,8 @@
 //! 都能装出与当前版本一致的一套 skill,不依赖解压后的 zip 布局。
 //!
 //! 目标目录(用户级):
-//! - `~/.agents/skills/1panel-cli`  ← 本 harness / agent 通用约定
-//! - `~/.claude/skills/1panel-cli`  ← Claude Code
+//! - `~/.agents/skills/1panel-agent-cli`  ← 本 harness / agent 通用约定
+//! - `~/.claude/skills/1panel-agent-cli`  ← Claude Code
 //! 项目级则落在当前仓库下 `./.agents/skills` 与 `./.claude/skills`。
 
 use anyhow::{anyhow, Context, Result};
@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SKILL_NAME: &str = "1panel-cli";
-const MANIFEST: &str = ".1panel-cli-skill.json";
+const SKILL_NAME: &str = "1panel-agent-cli";
+const MANIFEST: &str = ".1panel-agent-cli-skill.json";
 
 // 随二进制嵌入的 skill 载荷
 const SKILL_MD: &str = include_str!("../../SKILL.md");
@@ -90,7 +90,7 @@ pub fn install(targets: &[Target], scope: Scope) -> Result<()> {
         )?;
 
         // 复制当前二进制;若当前进程就跑在目标位置则跳过,避免自我覆盖
-        let bin_name = format!("1panel-cli{}", std::env::consts::EXE_SUFFIX);
+        let bin_name = format!("1panel-agent-cli{}", std::env::consts::EXE_SUFFIX);
         let dest_bin = dir.join("bin").join(&bin_name);
         let same_file = fs::canonicalize(&exe).ok() == fs::canonicalize(&dest_bin).ok()
             && fs::canonicalize(&dest_bin).is_ok();
@@ -128,7 +128,7 @@ pub fn install(targets: &[Target], scope: Scope) -> Result<()> {
     for (dir, bin) in &installed {
         println!("  {}  (入口 bin/{bin})", dir.display());
     }
-    println!("\n自检: 先配置凭据(PANEL_URL + PANEL_API_KEY,或 login 会话),再跑 1panel-cli doctor");
+    println!("\n自检: 先配置凭据(PANEL_URL + PANEL_API_KEY,或 login 会话),再跑 1panel-agent-cli doctor");
     Ok(())
 }
 
@@ -154,7 +154,7 @@ pub fn list() -> Result<()> {
             };
             let bin_ok = dir
                 .join("bin")
-                .join(format!("1panel-cli{}", std::env::consts::EXE_SUFFIX))
+                .join(format!("1panel-agent-cli{}", std::env::consts::EXE_SUFFIX))
                 .exists();
             println!(
                 "{:<12} {} {}{}",
@@ -166,7 +166,7 @@ pub fn list() -> Result<()> {
         }
     }
     if found == 0 {
-        println!("尚未安装任何 1panel-cli skill。执行: 1panel-cli skill install");
+        println!("尚未安装任何 1panel-agent-cli skill。执行: 1panel-agent-cli skill install");
     }
     Ok(())
 }

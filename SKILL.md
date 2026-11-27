@@ -1,22 +1,22 @@
 ---
-name: 1panel-cli
+name: 1panel-agent-cli
 description: >-
-  管理 1Panel v2 面板的命令行工具(1panel-cli)。当用户提到 1Panel / 面板运维,或需要
+  管理 1Panel v2 面板的命令行工具(1panel-agent-cli)。当用户提到 1Panel / 面板运维,或需要
   检查并升级 Docker 容器(尤其是镜像用 latest 后的新版本)、等待面板长任务结果、用 API Key
   以无状态方式接入面板、管理应用商店(openresty、mysql、redis、phpmyadmin 等)、查看应用
   连接信息、改数据库/Redis 密码、创建与管理网站与域名、读写 nginx 配置、配置 HTTPS/SSL、
   管理 MySQL/MariaDB 与 Redis、管理防火墙端口/IP/转发规则、发现和调用面板 API,或把本
-  skill 安装到 agent 目录时使用。执行前先运行 `1panel-cli doctor`;原始 API 调用前先用
+  skill 安装到 agent 目录时使用。执行前先运行 `1panel-agent-cli doctor`;原始 API 调用前先用
   `api list` / `api describe` 查询,不要猜测路径。
 compatibility: claude-code, agents
 metadata:
-  tool: 1panel-cli
+  tool: 1panel-agent-cli
   panel: 1Panel
   verified-panel-version: dev-v2
-  version: 0.5.0
+  version: 0.6.0
 ---
 
-# 1panel-cli — 1Panel v2 面板管理
+# 1panel-agent-cli — 1Panel v2 面板管理
 
 通过 1Panel 官方 API 管理面板。验证基线是 1Panel **dev-v2**;部分能力要求面板 v2.3+ / v2.5+(更新检测、多 key 管理),旧版会明确报错。
 
@@ -26,9 +26,9 @@ metadata:
 
 按顺序探测可执行文件,使用第一个存在的:
 
-1. `<本 skill 目录>/bin/1panel-cli`(Windows 为 `bin/1panel-cli.exe`)
-2. `<仓库>/cli/target/release/1panel-cli`
-3. `PATH` 中的 `1panel-cli`
+1. `<本 skill 目录>/bin/1panel-agent-cli`(Windows 为 `bin/1panel-agent-cli.exe`)
+2. `<仓库>/cli/target/release/1panel-agent-cli`
+3. `PATH` 中的 `1panel-agent-cli`
 
 凭据二选一,推荐 API Key:
 
@@ -43,14 +43,14 @@ PANEL_KEY_SIGN=auto          # auto / md5 / hmac-sha256
 PANEL_URL=... PANEL_USERNAME=admin PANEL_PASSWORD=...
 ```
 
-也可用 `1panel-cli key use --url ... --key ... --key-id ...` 把 key 写进 profile 文件(0600)。
+也可用 `1panel-agent-cli key use --url ... --key ... --key-id ...` 把 key 写进 profile 文件(0600)。
 
 ## 操作流程
 
 任何面板操作前先执行,七项全通过再继续:
 
 ```sh
-1panel-cli doctor
+1panel-agent-cli doctor
 ```
 
 `doctor` 会把鉴权错误码翻成可照做的提示,例如 IP 白名单不命中、时间戳超窗、该接口不接受 key。
@@ -58,9 +58,9 @@ PANEL_URL=... PANEL_USERNAME=admin PANEL_PASSWORD=...
 **优先用专用命令,其次 `api`。** 专用命令有参数校验与结果判定;`api` 是受控兜底:
 
 ```sh
-1panel-cli api list --filter template
-1panel-cli api describe POST websites/templates/search
-1panel-cli api post websites/templates/search --body '{"page":1,"pageSize":20}'
+1panel-agent-cli api list --filter template
+1panel-agent-cli api describe POST websites/templates/search
+1panel-agent-cli api post websites/templates/search --body '{"page":1,"pageSize":20}'
 ```
 
 ## 主场景:升级用 latest 的容器
@@ -68,16 +68,16 @@ PANEL_URL=... PANEL_USERNAME=admin PANEL_PASSWORD=...
 面板自己算好了「谁有新版本」,不要自己去比 registry。
 
 ```sh
-1panel-cli container updates                     # 1) 检测:列出 hasUpdate 的容器与 latestVersion
-1panel-cli container upgrade <name> --dry-run    # 2) 出计划,先给用户看
-1panel-cli container upgrade <name> --wait       # 3) 提交并等到终态
+1panel-agent-cli container updates                     # 1) 检测:列出 hasUpdate 的容器与 latestVersion
+1panel-agent-cli container upgrade <name> --dry-run    # 2) 出计划,先给用户看
+1panel-agent-cli container upgrade <name> --wait       # 3) 提交并等到终态
 ```
 
 `--wait` 失败时会打印面板返回的 `errorMsg`;若用户不想等,记下输出的 taskID,稍后:
 
 ```sh
-1panel-cli task wait <taskID>
-1panel-cli task list --status Failed
+1panel-agent-cli task wait <taskID>
+1panel-agent-cli task list --status Failed
 ```
 
 ### 必须分清的两件事
@@ -95,58 +95,58 @@ tag 本身要变(latest → 1.2.3)      → 只升容器不改 yaml,下次 compo
 - 同一镜像的多个容器会合并成一次提交。
 - 应用商店创建的容器升级后会脱离应用管理,面板与 CLI 都会提示这一点;遇到要先告知用户。
 - 当前镜像以 `sha256:` 摘要记录时,必须用 `--image` 明确给出目标。
-- **浮动 tag 没有自动回滚**。升级前 CLI 会把旧镜像引用写进 `~/.config/1panel-cli/upgrade-history.jsonl`,但旧内容被覆盖后凭 yaml 无法复原。对生产服务,先建议备份/确认可快速重建。
+- **浮动 tag 没有自动回滚**。升级前 CLI 会把旧镜像引用写进 `~/.config/1panel-agent-cli/upgrade-history.jsonl`,但旧内容被覆盖后凭 yaml 无法复原。对生产服务,先建议备份/确认可快速重建。
 
 ## 命令速查
 
 ```sh
 # 凭据
-1panel-cli status
-1panel-cli info
-1panel-cli key create --name agent --ip-whitelist 203.0.113.7 --show-secret
-1panel-cli key list
-1panel-cli key revoke <id>
-1panel-cli key reveal <id> --show-secret        # 面板只允许会话身份,可能需要先 login
+1panel-agent-cli status
+1panel-agent-cli info
+1panel-agent-cli key create --name agent --ip-whitelist 203.0.113.7 --show-secret
+1panel-agent-cli key list
+1panel-agent-cli key revoke <id>
+1panel-agent-cli key reveal <id> --show-secret        # 面板只允许会话身份,可能需要先 login
 
 # 容器
-1panel-cli container list
-1panel-cli container updates
-1panel-cli container upgrade <name> --wait
+1panel-agent-cli container list
+1panel-agent-cli container updates
+1panel-agent-cli container upgrade <name> --wait
 
 # 任务
-1panel-cli task wait <id>
-1panel-cli task list --type Image
+1panel-agent-cli task wait <id>
+1panel-agent-cli task list --type Image
 
 # 应用与数据库
-1panel-cli apps list --installed
-1panel-cli apps install mysql --wait
-1panel-cli apps info mysql
-1panel-cli db list
-1panel-cli db create appdb --user app --password 'App@123'
-1panel-cli redis info redis
+1panel-agent-cli apps list --installed
+1panel-agent-cli apps install mysql --wait
+1panel-agent-cli apps info mysql
+1panel-agent-cli db list
+1panel-agent-cli db create appdb --user app --password 'App@123'
+1panel-agent-cli redis info redis
 
 # 网站
-1panel-cli web list
-1panel-cli web create example.com --type static
-1panel-cli web config example.com
-1panel-cli web https example.com --enable --ssl-id <ID>
-1panel-cli web ssl example.com --email admin@example.com
+1panel-agent-cli web list
+1panel-agent-cli web create example.com --type static
+1panel-agent-cli web config example.com
+1panel-agent-cli web https example.com --enable --ssl-id <ID>
+1panel-agent-cli web ssl example.com --email admin@example.com
 
 # 防火墙
-1panel-cli firewall status
-1panel-cli firewall port add 8080 --protocol tcp
-1panel-cli firewall ip add 1.2.3.4 --strategy drop
-1panel-cli firewall forward add 18080 --to 10.0.0.2:8080
-1panel-cli firewall docker status
+1panel-agent-cli firewall status
+1panel-agent-cli firewall port add 8080 --protocol tcp
+1panel-agent-cli firewall ip add 1.2.3.4 --strategy drop
+1panel-agent-cli firewall forward add 18080 --to 10.0.0.2:8080
+1panel-agent-cli firewall docker status
 
 # API 发现与调用
-1panel-cli api list --filter compose
-1panel-cli api describe POST containers/compose/operate
-1panel-cli api get core/auth/current
+1panel-agent-cli api list --filter compose
+1panel-agent-cli api describe POST containers/compose/operate
+1panel-agent-cli api get core/auth/current
 
 # skill 自身
-1panel-cli skill install
-1panel-cli skill list
+1panel-agent-cli skill install
+1panel-agent-cli skill list
 ```
 
 完整参数见 `commands.md`。

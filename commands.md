@@ -1,6 +1,6 @@
-# 1panel-cli v0.5.0 命令速查
+# 1panel-agent-cli v0.6.0 命令速查
 
-先运行 `1panel-cli doctor`,确认七项检查通过。所有命令支持全局参数 `--env <PATH>`、`--profile <NAME>`、`--node <NODE>`;节点也可由 `PANEL_NODE` 设置。
+先运行 `1panel-agent-cli doctor`,确认七项检查通过。所有命令支持全局参数 `--env <PATH>`、`--profile <NAME>`、`--node <NODE>`;节点也可由 `PANEL_NODE` 设置。
 
 ## 凭据模式
 
@@ -70,16 +70,16 @@ tag 本身要变(latest → 1.2.3)      → 只改容器不改 yaml,下次 compo
 - 由应用商店创建的容器升级后会脱离应用管理,命令会打印提示。
 - 当前镜像若以 `sha256:` 摘要记录,必须用 `--image` 明确指定目标。
 - 提交前建议 `--dry-run` 先看影响面(适合审批前评估)。
-- 升级前的镜像引用记录在 `~/.config/1panel-cli/upgrade-history.jsonl`。**浮动 tag 没有自动回滚**:旧内容一旦被覆盖,凭 compose 文件无法复原。
+- 升级前的镜像引用记录在 `~/.config/1panel-agent-cli/upgrade-history.jsonl`。**浮动 tag 没有自动回滚**:旧内容一旦被覆盖,凭 compose 文件无法复原。
 
 示例:
 
 ```sh
-1panel-cli container updates
-1panel-cli container upgrade app --dry-run
-1panel-cli container upgrade app --wait
-1panel-cli container upgrade app --image registry.example.com/app:1.2.3 --wait
-1panel-cli container upgrade app --no-force-pull          # 仅当本地缺镜像时才拉
+1panel-agent-cli container updates
+1panel-agent-cli container upgrade app --dry-run
+1panel-agent-cli container upgrade app --wait
+1panel-agent-cli container upgrade app --image registry.example.com/app:1.2.3 --wait
+1panel-agent-cli container upgrade app --no-force-pull          # 仅当本地缺镜像时才拉
 ```
 
 ## task — 面板长任务
@@ -102,8 +102,8 @@ tag 本身要变(latest → 1.2.3)      → 只改容器不改 yaml,下次 compo
 目标目录:
 
 ```
-用户级   ~/.agents/skills/1panel-cli      ~/.claude/skills/1panel-cli
-项目级   ./.agents/skills/1panel-cli      ./.claude/skills/1panel-cli
+用户级   ~/.agents/skills/1panel-agent-cli      ~/.claude/skills/1panel-agent-cli
+项目级   ./.agents/skills/1panel-agent-cli      ./.claude/skills/1panel-agent-cli
 ```
 
 Skill 内容随二进制编译,安装结果与当前 CLI 版本必然一致,可反复执行。

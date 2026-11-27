@@ -75,7 +75,7 @@ pub fn list(profile: &str, name: &str, only_updates: bool) -> Result<()> {
     if items.is_empty() {
         if only_updates {
             println!("(没有检测到可升级的容器)");
-            println!("提示: 面板的更新检测可能尚未跑过,可用 `1panel-cli container check` 触发一次。");
+            println!("提示: 面板的更新检测可能尚未跑过,可用 `1panel-agent-cli container check` 触发一次。");
         } else {
             println!("(没有容器)");
         }
@@ -143,7 +143,7 @@ pub fn check(profile: &str) -> Result<()> {
     ) {
         Ok(_) => {
             println!("已触发镜像更新检测。");
-            println!("它由面板异步执行,稍后用 `1panel-cli container updates` 查看结果。");
+            println!("它由面板异步执行,稍后用 `1panel-agent-cli container updates` 查看结果。");
             Ok(())
         }
         Err(e) => Err(anyhow!(
@@ -187,7 +187,7 @@ pub fn upgrade(profile: &str, opts: &UpgradeOptions) -> Result<()> {
             Some(c) => selected.push(c.clone()),
             None => {
                 return Err(anyhow!(
-                    "未找到容器 {name}。可用 `1panel-cli container list` 查看现有容器"
+                    "未找到容器 {name}。可用 `1panel-agent-cli container list` 查看现有容器"
                 ))
             }
         }
@@ -282,14 +282,14 @@ pub fn upgrade(profile: &str, opts: &UpgradeOptions) -> Result<()> {
                         Err(e) => failures.push(format!("{}: {e}", p.names.join(", "))),
                     }
                 } else {
-                    println!("  跟踪: 1panel-cli task wait {task_id}");
+                    println!("  跟踪: 1panel-agent-cli task wait {task_id}");
                 }
             }
             Err(e) => {
                 println!("  提交失败: {e}");
                 // 提交响应丢失时仍可能已进入队列,尝试按 taskID 捞回
                 if let Ok(Some(_)) = task::fetch(&client, &task_id) {
-                    println!("  该任务其实已创建,继续跟踪: 1panel-cli task wait {task_id}");
+                    println!("  该任务其实已创建,继续跟踪: 1panel-agent-cli task wait {task_id}");
                 } else {
                     failures.push(format!("{}: {e}", p.names.join(", ")));
                 }
