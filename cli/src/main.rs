@@ -2,19 +2,23 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
+mod apikey;
 mod apps;
 mod auth;
 mod catalog;
 mod client;
 mod commands;
 mod config;
+mod container;
 mod crypto;
 mod db;
 mod doctor;
-mod exec;
 mod firewall;
+mod keycmd;
 mod redis;
 mod session;
+mod skillcmd;
+mod task;
 mod web;
 
 use commands::ApiMethod;
@@ -121,41 +125,215 @@ enum Commands {
         #[arg(long)]
         force: bool,
     },
-    /// 在面板本机执行单行命令(通过终端 WebSocket,非交互)
-    Exec {
-        /// 要执行的单行命令(不能包含换行符)
-        command: String,
-        /// 超时秒数(超时返回 124,已收集内容仍会打印)
-        #[arg(long, default_value_t = exec::DEFAULT_TIMEOUT_SECS)]
-        timeout: i64,
-        /// 执行前先切换到指定目录
-        #[arg(long)]
-        cwd: Option<String>,
-        /// PTY 列数(默认 120)
-        #[arg(long, default_value_t = exec::DEFAULT_COLS)]
-        cols: i64,
-        /// PTY 行数(默认 40)
-        #[arg(long, default_value_t = exec::DEFAULT_ROWS)]
-        rows: i64,
-        /// 输出单行结构化 JSON(适合脚本/AI 消费)
-        #[arg(long)]
-        json: bool,
-        /// 仅显示清洗后输出的最后 N 行
-        #[arg(long)]
-        tail: Option<usize>,
-        /// 不做输出清洗(保留 ANSI/回显/提示符/哨兵)
-        #[arg(long)]
-        raw: bool,
-        /// 用 LINUX_SSH_USER / LINUX_SSH_PWD 自动配置面板本地 SSH 连接后执行
-        #[arg(long)]
-        sync_ssh: bool,
-        /// --sync-ssh 时使用的 SSH 端口(默认 22)
-        #[arg(long, default_value_t = exec::DEFAULT_SSH_PORT)]
-        ssh_port: u16,
-        /// 以 root 身份执行(包进 sudo -n -H bash -c;要求 SSH 用户已配置免密 sudo)
-        #[arg(long)]
-        sudo: bool,
+    /// API Key 凭据:写入本地 profile,或在面板上创建/查看/吊销
+    Key {
+        #[command(subcommand)]
+        action: KeyAction,
     },
+    /// 容器实例:更新检测与 force 升级
+    Container {
+        #[command(subcommand)]
+        action: ContainerAction,
+    },
+    /// 面板长任务:等待到终态或列出任务
+    Task {
+        #[command(subcommand)]
+        action: TaskAction,
+    },
+    /// 把本工具的 Agent Skill 安装到 agent 目录(.agents / .claude)
+    Skill {
+        #[command(subcommand)]
+        action: SkillAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum KeyAction {
+    /// 把已有 API Key 写入当前 profile(之后所有命令都以 key 身份工作)
+    Use {
+        /// 面板地址(可含安全入口路径);省略则沿用已有 profile 里的地址
+        #[arg(long)]
+        url: Option<String>,
+        /// API Key 明文
+        #[arg(long)]
+        key: String,
+        /// 面板 key ID(建议提供,面板可直达定位而不必遍历所有 key)
+        #[arg(long)]
+        key_id: Option<String>,
+        /// 签名版本: auto / md5 / hmac-sha256
+        #[arg(long, default_value = "auto")]
+        sign: String,
+        /// 面板为 HTTPS 且使用自签名证书
+        #[arg(long)]
+        insecure: bool,
+    },
+    /// 在面板上创建 API Key
+    Create {
+        /// key 名称
+        #[arg(long)]
+        name: String,
+        /// IP 白名单(必填:空白名单的 key 面板一律拒绝)
+        #[arg(long)]
+        ip_whitelist: String,
+        /// 用途说明
+        #[arg(long, default_value = "")]
+        description: String,
+        /// 时间戳校验窗口(分钟),0 = 不校验时间戳
+        #[arg(long, default_value_t = 0)]
+        validity_minutes: i64,
+        /// 过期时间(RFC3339,如 2030-01-01T00:00:00Z);省略表示不过期
+        #[arg(long, default_value = "")]
+        expires_at: String,
+        /// 允许应用绑定
+        #[arg(long)]
+        allow_app_binding: bool,
+        /// 可信代理(仅在面板前置了反向代理时需要)
+        #[arg(long, default_value = "")]
+        trusted_proxies: String,
+        /// 直接打印明文 secret
+        #[arg(long)]
+        show_secret: bool,
+    },
+    /// 列出面板上的 API Key
+    List {
+        /// 页码
+        #[arg(long, default_value_t = 1)]
+        page: i64,
+        /// 每页条数
+        #[arg(long, default_value_t = 50)]
+        page_size: i64,
+        /// 包含已吊销的 key
+        #[arg(long)]
+        include_revoked: bool,
+    },
+    /// 取回明文 secret(面板只允许会话身份调用,key 身份会被拒)
+    Reveal {
+        /// API Key 的 id
+        id: String,
+        /// 版本号(省略时自动查最新)
+        #[arg(long)]
+        revision: Option<u64>,
+        /// 打印明文
+        #[arg(long)]
+        show_secret: bool,
+    },
+    /// 吊销 API Key
+    Revoke {
+        /// API Key 的 id
+        id: String,
+        /// 版本号(省略时自动查最新)
+        #[arg(long)]
+        revision: Option<u64>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ContainerAction {
+    /// 列出容器(带面板检测到的更新信息)
+    List {
+        /// 按名称过滤
+        #[arg(long)]
+        name: Option<String>,
+        /// 只显示有新版本的
+        #[arg(long)]
+        updates_only: bool,
+    },
+    /// 只列出有新版本的容器
+    Updates,
+    /// 触发面板的镜像更新检测(异步)
+    Check,
+    /// force 升级容器(与面板 UI 的「实例升级」一致)
+    Upgrade {
+        /// 容器名(可多个;同一镜像的会合并成一次提交)
+        names: Vec<String>,
+        /// 目标镜像(如 repo/name:1.2.3);省略则沿用容器当前镜像
+        #[arg(long)]
+        image: Option<String>,
+        /// 关闭 forcePull。默认开启,否则浮动的 latest 不会真正拉新内容
+        #[arg(long)]
+        no_force_pull: bool,
+        /// 提交后阻塞等待任务到终态
+        #[arg(long)]
+        wait: bool,
+        /// --wait 的超时秒数
+        #[arg(long, default_value_t = 600)]
+        timeout: u64,
+        /// 只打印升级计划,不提交
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum TaskAction {
+    /// 阻塞等待任务到终态
+    Wait {
+        /// 任务 ID
+        id: String,
+        /// 超时秒数
+        #[arg(long, default_value_t = 600)]
+        timeout: u64,
+        /// 轮询间隔秒数
+        #[arg(long, default_value_t = 3)]
+        interval: u64,
+    },
+    /// 列出面板任务
+    List {
+        /// 按状态过滤(Success / Failed / Executing …)
+        #[arg(long, default_value = "")]
+        status: String,
+        /// 按任务类型过滤(Container / Image / App …)
+        #[arg(long = "type", default_value = "")]
+        task_type: String,
+        /// 页码
+        #[arg(long, default_value_t = 1)]
+        page: i64,
+        /// 每页条数
+        #[arg(long, default_value_t = 20)]
+        page_size: i64,
+    },
+}
+
+#[derive(Subcommand)]
+enum SkillAction {
+    /// 安装 skill 到 agent 目录(覆盖写入,内容与当前二进制版本一致)
+    Install {
+        /// 目标: agents / claude / all
+        #[arg(long, default_value = "all")]
+        target: String,
+        /// 安装到当前目录(项目级),默认用户级
+        #[arg(long)]
+        project: bool,
+    },
+    /// 查看已安装的 skill
+    List,
+    /// 卸载 skill
+    Uninstall {
+        /// 目标: agents / claude / all
+        #[arg(long, default_value = "all")]
+        target: String,
+    },
+}
+
+fn parse_targets(raw: &str) -> Result<Vec<skillcmd::Target>> {
+    let mut out = Vec::new();
+    for part in raw.split(',') {
+        match part.trim().to_lowercase().as_str() {
+            "agents" | "agent" => out.push(skillcmd::Target::Agents),
+            "claude" => out.push(skillcmd::Target::Claude),
+            "all" => {
+                out.push(skillcmd::Target::Agents);
+                out.push(skillcmd::Target::Claude);
+            }
+            other => {
+                return Err(anyhow::anyhow!(
+                    "未知安装目标 {other:?}(可选 agents / claude / all)"
+                ))
+            }
+        }
+    }
+    out.dedup();
+    Ok(out)
 }
 
 #[derive(Subcommand)]
@@ -743,8 +921,6 @@ fn main() -> Result<()> {
                 captcha_id,
                 insecure: Some(insecure),
                 language: None,
-                linux_ssh_user: None,
-                linux_ssh_pwd: None,
             };
             let cfg = config::PanelConfig::from_env(&overrides)?;
             auth::login(&cfg, &cli.profile)?;
@@ -1138,34 +1314,110 @@ fn main() -> Result<()> {
             }
         },
         Commands::Doctor { force } => doctor::doctor(&cli.profile, force)?,
-        Commands::Exec {
-            command,
-            timeout,
-            cwd,
-            cols,
-            rows,
-            json,
-            tail,
-            raw,
-            sync_ssh,
-            ssh_port,
-            sudo,
-        } => {
-            let opts = exec::ExecOptions {
-                command,
+        Commands::Key { action } => match action {
+            KeyAction::Use {
+                url,
+                key,
+                key_id,
+                sign,
+                insecure,
+            } => {
+                let opts = keycmd::UseOptions {
+                    url,
+                    key,
+                    key_id,
+                    sign,
+                    insecure,
+                };
+                keycmd::use_key(&cli.profile, &opts)?;
+            }
+            KeyAction::Create {
+                name,
+                ip_whitelist,
+                description,
+                validity_minutes,
+                expires_at,
+                allow_app_binding,
+                trusted_proxies,
+                show_secret,
+            } => {
+                let opts = keycmd::CreateOptions {
+                    name,
+                    ip_whitelist,
+                    description,
+                    validity_minutes,
+                    expires_at,
+                    allow_app_binding,
+                    trusted_proxies,
+                };
+                keycmd::create(&cli.profile, &opts, show_secret)?;
+            }
+            KeyAction::List {
+                page,
+                page_size,
+                include_revoked,
+            } => keycmd::list(&cli.profile, page, page_size, include_revoked)?,
+            KeyAction::Reveal {
+                id,
+                revision,
+                show_secret,
+            } => keycmd::reveal(&cli.profile, &id, revision, show_secret)?,
+            KeyAction::Revoke { id, revision } => keycmd::revoke(&cli.profile, &id, revision)?,
+        },
+        Commands::Container { action } => match action {
+            ContainerAction::List { name, updates_only } => {
+                container::list(&cli.profile, name.as_deref().unwrap_or(""), updates_only)?
+            }
+            ContainerAction::Updates => container::list(&cli.profile, "", true)?,
+            ContainerAction::Check => container::check(&cli.profile)?,
+            ContainerAction::Upgrade {
+                names,
+                image,
+                no_force_pull,
+                wait,
                 timeout,
-                cwd,
-                cols,
-                rows,
-                json,
-                tail,
-                raw,
-                sync_ssh,
-                ssh_port,
-                sudo,
-            };
-            std::process::exit(exec::run(&cli.profile, &opts)?);
-        }
+                dry_run,
+            } => {
+                let opts = container::UpgradeOptions {
+                    names,
+                    image,
+                    force_pull: !no_force_pull,
+                    wait,
+                    timeout_secs: timeout,
+                    dry_run,
+                };
+                container::upgrade(&cli.profile, &opts)?;
+            }
+        },
+        Commands::Task { action } => match action {
+            TaskAction::Wait {
+                id,
+                timeout,
+                interval,
+            } => task::wait(&cli.profile, &id, timeout, interval)?,
+            TaskAction::List {
+                status,
+                task_type,
+                page,
+                page_size,
+            } => task::list(&cli.profile, &status, &task_type, page, page_size)?,
+        },
+        Commands::Skill { action } => match action {
+            SkillAction::Install { target, project } => {
+                let targets = parse_targets(&target)?;
+                let scope = if project {
+                    skillcmd::Scope::Project
+                } else {
+                    skillcmd::Scope::User
+                };
+                skillcmd::install(&targets, scope)?;
+            }
+            SkillAction::List => skillcmd::list()?,
+            SkillAction::Uninstall { target } => {
+                let targets = parse_targets(&target)?;
+                skillcmd::uninstall(&targets, skillcmd::Scope::User)?;
+            }
+        },
     }
 
     Ok(())

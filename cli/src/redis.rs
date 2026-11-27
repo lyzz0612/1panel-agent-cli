@@ -2,7 +2,7 @@ use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 
 use crate::client::PanelClient;
-use crate::session::load_session;
+use crate::session::resolve;
 
 fn check_code(resp: &Value) -> Result<()> {
     if resp["code"].as_i64() != Some(200) {
@@ -16,8 +16,8 @@ fn check_code(resp: &Value) -> Result<()> {
 }
 
 fn client_for(profile: &str) -> Result<PanelClient> {
-    let session = load_session(profile)?;
-    PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)
+    let session = resolve(profile)?;
+    PanelClient::from_session(&session)
 }
 
 pub fn list(profile: &str) -> Result<()> {

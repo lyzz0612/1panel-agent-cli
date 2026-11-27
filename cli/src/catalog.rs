@@ -4,7 +4,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::client::PanelClient;
-use crate::session::load_session;
+use crate::session::resolve;
 
 const BUILTIN_CATALOG: &str = include_str!("../../references/api-dev-v2.json");
 const HTTP_METHODS: [&str; 5] = ["get", "post", "put", "delete", "patch"];
@@ -38,8 +38,8 @@ fn builtin() -> Result<Catalog> {
 }
 
 fn client_for(profile: &str) -> Result<PanelClient> {
-    let session = load_session(profile)?;
-    PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)
+    let session = resolve(profile)?;
+    PanelClient::from_session(&session)
 }
 
 fn runtime_swagger(profile: &str) -> Option<Value> {

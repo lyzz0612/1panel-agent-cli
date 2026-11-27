@@ -4,7 +4,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::client::PanelClient;
-use crate::session::load_session;
+use crate::session::resolve;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,8 +44,8 @@ fn check_code(resp: &Value) -> Result<()> {
 }
 
 fn client_for(profile: &str) -> Result<PanelClient> {
-    let session = load_session(profile)?;
-    PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)
+    let session = resolve(profile)?;
+    PanelClient::from_session(&session)
 }
 
 fn find_mysql_db(client: &PanelClient, instance: &str, name: &str) -> Result<MysqlDB> {

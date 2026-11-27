@@ -4,7 +4,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::client::PanelClient;
-use crate::session::load_session;
+use crate::session::resolve;
 
 const BASE: &str = "api/v2/hosts/firewall";
 
@@ -64,8 +64,8 @@ fn post_json(client: &PanelClient, path: &str, body: &Value, context: &str) -> R
 }
 
 fn client_for(profile: &str) -> Result<PanelClient> {
-    let session = load_session(profile)?;
-    PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)
+    let session = resolve(profile)?;
+    PanelClient::from_session(&session)
 }
 
 fn supports_unified_api(client: &PanelClient) -> bool {

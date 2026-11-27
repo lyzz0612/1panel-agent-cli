@@ -12,8 +12,12 @@ pub const ENV_CAPTCHA_ID: &str = "PANEL_CAPTCHA_ID";
 pub const ENV_LANGUAGE: &str = "PANEL_LANGUAGE";
 pub const ENV_INSECURE: &str = "PANEL_INSECURE";
 pub const ENV_NODE: &str = "PANEL_NODE";
-pub const ENV_LINUX_SSH_USER: &str = "LINUX_SSH_USER";
-pub const ENV_LINUX_SSH_PWD: &str = "LINUX_SSH_PWD";
+/// API Key 明文(不走 profile 文件时使用)
+pub const ENV_API_KEY: &str = "PANEL_API_KEY";
+/// API Key 的 ID,便于面板直达定位
+pub const ENV_KEY_ID: &str = "PANEL_KEY_ID";
+/// 签名版本: auto / md5 / hmac-sha256
+pub const ENV_KEY_SIGN: &str = "PANEL_KEY_SIGN";
 
 pub fn set_node_override(node: Option<&str>) {
     if let Some(node) = node.filter(|v| !v.trim().is_empty()) {
@@ -21,9 +25,41 @@ pub fn set_node_override(node: Option<&str>) {
     }
 }
 
-/// 读取面板所在主机的 SSH 凭据(仅 exec --sync-ssh 自动配置本地连接时使用)
-pub fn linux_ssh_creds() -> (Option<String>, Option<String>) {
-    (env_get(ENV_LINUX_SSH_USER), env_get(ENV_LINUX_SSH_PWD))
+pub(crate) fn env_get(key: &str) -> Option<String> {
+    env::var(key).ok().filter(|v| !v.trim().is_empty())
+}
+
+pub(crate) fn env_flag(key: &str) -> Option<bool> {
+    env_get(key).map(|v| {
+        matches!(
+            v.trim().to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
+pub(crate) fn env_api_key() -> Option<String> {
+    env_get(ENV_API_KEY)
+}
+
+pub(crate) fn env_key_id() -> Option<String> {
+    env_get(ENV_KEY_ID)
+}
+
+pub(crate) fn env_key_sign() -> Option<String> {
+    env_get(ENV_KEY_SIGN)
+}
+
+pub(crate) fn env_url() -> Option<String> {
+    env_get(ENV_URL)
+}
+
+pub(crate) fn env_entrance() -> Option<String> {
+    env_get(ENV_ENTRANCE)
+}
+
+pub(crate) fn env_insecure() -> Option<bool> {
+    env_flag(ENV_INSECURE)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -37,8 +73,13 @@ pub struct ConfigOverrides {
     pub captcha_id: Option<String>,
     pub language: Option<String>,
     pub insecure: Option<bool>,
-    pub linux_ssh_user: Option<String>,
-    pub linux_ssh_pwd: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ApiKeyConfig {
+    pub secret: String,
+    pub key_id: String,
+    pub sign: String,
 }
 
 #[derive(Debug, Clone)]
@@ -52,24 +93,14 @@ pub struct PanelConfig {
     pub captcha_id: Option<String>,
     pub language: String,
     pub insecure: bool,
-    // exec --sync-ssh 经由 linux_ssh_creds() 读取同名环境变量;字段保留以完整映射 .env 配置
-    #[allow(dead_code)]
-    pub linux_ssh_user: Option<String>,
-    #[allow(dead_code)]
-    pub linux_ssh_pwd: Option<String>,
+    /// 非空表示处于 API Key 模式:此时不要求账号密码,login 也不可用。
+    pub api_key: Option<ApiKeyConfig>,
 }
 
-fn env_get(key: &str) -> Option<String> {
-    env::var(key).ok().filter(|v| !v.trim().is_empty())
-}
-
-fn env_flag(key: &str) -> Option<bool> {
-    env_get(key).map(|v| {
-        matches!(
-            v.trim().to_lowercase().as_str(),
-            "1" | "true" | "yes" | "on"
-        )
-    })
+impl PanelConfig {
+    pub fn is_api_key(&self) -> bool {
+        self.api_key.is_some()
+    }
 }
 
 /// Load .env file into the process environment (does not override existing vars).
@@ -98,7 +129,7 @@ pub fn load_env_file(env_path: Option<&Path>) -> Result<Option<PathBuf>> {
 }
 
 /// Split `http://host:port/entrance` into (base_url, entrance).
-fn split_url(raw: &str) -> Result<(String, String)> {
+pub(crate) fn split_url(raw: &str) -> Result<(String, String)> {
     let raw = raw.trim().trim_end_matches('/');
     if raw.is_empty() {
         return Err(anyhow!("面板地址不能为空"));
@@ -133,7 +164,7 @@ impl PanelConfig {
         let url = overrides
             .url
             .clone()
-            .or_else(|| env_get(ENV_URL))
+            .or_else(env_url)
             .ok_or_else(|| {
                 anyhow!("未配置面板地址: 请通过 --url 参数、环境变量 PANEL_URL 或 .env 文件提供")
             })?;
@@ -142,25 +173,43 @@ impl PanelConfig {
         let entrance = overrides
             .entrance
             .clone()
-            .or(env_get(ENV_ENTRANCE))
+            .or_else(env_entrance)
             .or((!url_entrance.is_empty()).then_some(url_entrance))
             .unwrap_or_default();
 
+        let api_key = env_api_key().map(|secret| ApiKeyConfig {
+            secret,
+            key_id: env_key_id().unwrap_or_default(),
+            sign: env_key_sign().unwrap_or_default(),
+        });
+
+        // API Key 模式下账号密码不是必需项(key 鉴权与登录账号无关)
         let username = overrides
             .username
             .clone()
-            .or_else(|| env_get(ENV_USERNAME))
-            .ok_or_else(|| anyhow!("未配置面板用户名: 请通过 --user 参数、环境变量 PANEL_USERNAME 或 .env 文件提供"))?;
+            .or_else(|| env_get(ENV_USERNAME));
         let password = overrides
             .password
             .clone()
-            .or_else(|| env_get(ENV_PASSWORD))
-            .ok_or_else(|| anyhow!("未配置面板密码: 请通过 --password 参数、环境变量 PANEL_PASSWORD 或 .env 文件提供"))?;
+            .or_else(|| env_get(ENV_PASSWORD));
 
-        let insecure = overrides
-            .insecure
-            .or_else(|| env_flag(ENV_INSECURE))
-            .unwrap_or(false);
+        let (username, password) = if api_key.is_some() {
+            (
+                username.unwrap_or_default(),
+                password.unwrap_or_default(),
+            )
+        } else {
+            (
+                username.ok_or_else(|| {
+                    anyhow!("未配置面板用户名: 请通过 --user 参数、环境变量 PANEL_USERNAME 或 .env 文件提供")
+                })?,
+                password.ok_or_else(|| {
+                    anyhow!("未配置面板密码: 请通过 --password 参数、环境变量 PANEL_PASSWORD 或 .env 文件提供(或改用 PANEL_API_KEY)")
+                })?,
+            )
+        };
+
+        let insecure = overrides.insecure.or_else(env_insecure).unwrap_or(false);
 
         Ok(PanelConfig {
             url: base_url,
@@ -179,14 +228,7 @@ impl PanelConfig {
                 .or_else(|| env_get(ENV_LANGUAGE))
                 .unwrap_or_else(|| "zh".to_string()),
             insecure,
-            linux_ssh_user: overrides
-                .linux_ssh_user
-                .clone()
-                .or_else(|| env_get(ENV_LINUX_SSH_USER)),
-            linux_ssh_pwd: overrides
-                .linux_ssh_pwd
-                .clone()
-                .or_else(|| env_get(ENV_LINUX_SSH_PWD)),
+            api_key,
         })
     }
 }

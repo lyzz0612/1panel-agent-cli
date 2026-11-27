@@ -1,156 +1,162 @@
-# tech-1panel-cli v0.3.0 — 1Panel v2 面板管理 Skill + CLI
+# tech-1panel-cli v0.5.0 — 1Panel v2 面板管理 Skill + CLI
 
 通过命令行工具 `1panel-cli` 管理 [1Panel](https://1panel.cn) 面板。所有操作均通过面板官方 API 完成,效果与面板管理页面一致。
 
-当前验证基线为 **1Panel dev-v2**(下一版,统一防火墙 API + Docker 端口守护),同时兼容 **v2.2.5** 及更早稳定版旧防火墙接口。详细审计见 [`references/compatibility-dev-v2.md`](references/compatibility-dev-v2.md)。
+当前验证基线为 **1Panel dev-v2**,同时兼容 v2.2.5 及更早稳定版的部分接口。详细审计见 [`references/compatibility-dev-v2.md`](references/compatibility-dev-v2.md)。
 
 项目同时提供:
 
-- **Agent Skill**:符合 [Agent Skills](https://opencode.ai/docs/skills/) 标准的 `SKILL.md`,可直接用于 opencode / Claude Code 等工具,让 AI 通过 CLI 安全地完成面板运维(登录、装应用、建站、防火墙、数据库、Redis 等)。
-- **Rust CLI**:`1panel-cli` 可执行文件,由纯 Rust 实现,单文件无运行时依赖。
-- **自动发布**:GitHub Actions 构建 Linux x86_64 / aarch64 二进制,打包为 `1panel-skill.zip` 发布到 Releases。
+- **Agent Skill**:符合 [Agent Skills](https://opencode.ai/docs/skills/) 标准的 `SKILL.md`,可直接用于 Claude Code 等工具,让 AI 通过 CLI 安全地完成面板运维。
+- **Rust CLI**:`1panel-cli` 可执行文件,纯 Rust 实现,单文件无运行时依赖。
+- **自动发布**:GitHub Actions 构建 Linux x86_64 / aarch64、Windows x86_64、macOS(Intel / Apple Silicon)二进制,打包为 `1panel-skill*.zip` 发布到 Releases。
+
+## 设计取向
+
+这一版把工具从「人用的命令行」改成「agent 用的工具」,三条硬约束:
+
+1. **无状态凭据优先** —— API Key 为主,账号会话兜底。agent 不需要密码、不需要过 MFA、不会因为会话过期而失效。
+2. **没有裸 shell 逃生门** —— 不提供「在面板本机执行任意命令」的接口。写操作一律走面板结构化 API(有审计、可分类、可审批);面板 API 覆盖不到的事情不做,而不是留个洞。
+3. **长任务可判定** —— 面板写操作多为异步任务,`task wait` 把「已提交」变成明确的成功/失败。
 
 ## 功能
 
-- **会话**:`login / status / info / logout / doctor`,自动完成 RSA+AES 密码加密、安全入口、验证码与 MFA;登录一次后会话凭据保存在本机(`~/.config/1panel-cli/<profile>.json`,权限 0600),无需重复登录
-- **应用商店 `apps`**:列出/安装应用、查看应用详情(含数据库与 Redis 连接信息)、修改配置参数与数据库 root 密码
-- **数据库 `db`**:MySQL/MariaDB 数据库/用户增删改查、root 密码
-- **Redis `redis`**:实例状态/配置读写/密码
-- **网站 `web`**:网站列表、nginx 配置读写(保存后自动 reload)、HTTPS/SSL 证书、文件上传与解压
-- **防火墙 `firewall`**:自动适配新版统一规则接口与 v2.2.5 旧接口,支持状态/启停/Ping、端口/IP/转发规则增删查、批量放行;新版面板额外支持 Docker 端口守护(`firewall docker` 状态/列表/同步/放行/拒绝)
-- **远程执行 `exec`**:通过终端 WebSocket 在面板本机执行单行命令,退出码透传,支持 `--cwd`、`--timeout`、`--json`、`--tail` 与输出清洗;配置 `LINUX_SSH_USER`/`LINUX_SSH_PWD` 后 `login` 自动配置、`exec` 自动对齐面板本地 SSH 连接(默认以该用户执行,不接触 root);`--sudo` 提权执行 root 命令(需免密 sudo);`doctor` 实测 SSH 连通性与免密 sudo
-- **API `api`**:从官方源码生成 766 条路由目录,可 list/describe 并调用 GET/POST/PUT/DELETE,自动携带 Cookie、CSRF、语言和节点头
+- **凭据**
+  - `key use` / `key create` / `key list` / `key reveal` / `key revoke` —— API Key 的本地接入与面板侧管理
+  - `login` / `status` / `info` / `logout` —— 账号密码会话(备选路径)
+  - `doctor` —— 七项环境检查,含 API Key 自检与鉴权错误的可执行提示
+- **容器 `container`**
+  - `updates` / `check` —— 谁有新版本(面板已算好 `hasUpdate` / `latestVersion`)
+  - `upgrade` —— force 升级,语义与面板 UI「容器 → 升级」完全一致(`forcePull` + 任务轮询)
+- **任务 `task`** —— `wait` 阻塞到终态,`list` 查看历史
+- **应用商店 `apps`** —— 列表/安装/详情(含数据库与 Redis 连接信息)/改配置/改 root 密码
+- **数据库 `db`** —— MySQL/MariaDB 数据库与用户增删改查、root 密码
+- **Redis `redis`** —— 实例状态、配置读写、密码
+- **网站 `web`** —— 网站列表、nginx 配置读写(保存后自动 reload)、HTTPS/SSL、文件上传与解压
+- **防火墙 `firewall`** —— 自动适配新版统一规则接口与 v2.2.5 旧接口,含 Docker 端口守护
+- **API `api`** —— 700+ 条源码路由目录,可 list/describe 并调用任意接口;响应默认脱敏
+- **Skill `skill`** —— `install` / `list` / `uninstall`,把自带 skill 装到 `~/.agents/skills` 与 `~/.claude/skills`
 
 ## 安装
 
 ### 方式一:从 Releases 下载(推荐)
 
-1. 打开 [Releases](https://github.com/lu9944/tech-1panel-cli/releases),按服务器架构下载:
-   - `1panel-skill.zip` — Linux x86_64
-   - `1panel-skill-aarch64.zip` — Linux aarch64
-2. 解压并验证:
+打开 [Releases](https://github.com/lyzz0612/1panel-cli/releases),按平台下载:
 
-   ```sh
-   unzip 1panel-skill.zip && cd 1panel-skill
-   ./bin/1panel-cli --version
-   ```
+| 文件 | 平台 |
+|---|---|
+| `1panel-skill.zip` | Linux x86_64 |
+| `1panel-skill-aarch64.zip` | Linux aarch64 |
+| `1panel-skill-windows.zip` | Windows x86_64 |
+| `1panel-skill-macos.zip` | macOS Apple Silicon (aarch64) |
+| `1panel-skill-macos-intel.zip` | macOS Intel (x86_64) |
+
+解压后结构:
+
+```
+1panel-skill/
+├── SKILL.md
+├── commands.md
+├── README.md
+├── .env.example
+├── references/
+│   ├── compatibility-dev-v2.md
+│   └── api-dev-v2.json
+└── bin/
+    ├── 1panel-cli        # Windows 为 1panel-cli.exe
+    └── .env.example
+```
 
 ### 方式二:源码构建
 
 ```sh
-git clone https://github.com/lu9944/tech-1panel-cli.git
-cd tech-1panel-cli/cli
+git clone https://github.com/lyzz0612/1panel-cli.git
+cd 1panel-cli/cli
 cargo build --release --locked
-# 产物: cli/target/release/1panel-cli
+# 产物: cli/target/release/1panel-cli(Windows 为 1panel-cli.exe)
 ```
 
-### 作为 Skill 安装(opencode / Claude Code)
-
-将解压后的 `SKILL.md` 所在目录放入 skill 路径,例如:
+### 装到 agent(推荐用自带命令)
 
 ```sh
-mkdir -p ~/.config/opencode/skills
-cp -r 1panel-skill ~/.config/opencode/skills/1panel-cli
+1panel-cli skill install                        # 用户级,装到 ~/.agents/skills 与 ~/.claude/skills
+1panel-cli skill install --target claude        # 只装 Claude Code
+1panel-cli skill install --project              # 装到当前目录(项目级)
+1panel-cli skill list                           # 查看已安装
 ```
 
-之后让 AI 工具加载 `1panel-cli` skill,它会在执行面板操作前自动运行 `1panel-cli doctor` 检查环境。
+Skill 内容随二进制编译,`skill install` 装出来的版本必然与当前 CLI 版本一致,可反复执行(覆盖写入)。
 
-## 快速开始
+## 快速开始(API Key 模式)
 
-1. **配置账号**:复制 `.env.example` 为 `.env` 并填写面板信息(面板地址、用户名、密码):
+```sh
+# 1) 在面板「设置 → API 接口」创建 key,或直接用 CLI 创建(需已有会话或 key)
+1panel-cli login                                   # 先用账号登录一次
+1panel-cli key create --name agent \
+  --ip-whitelist 203.0.113.7 --show-secret         # 白名单必填,详见下方说明
 
-   ```sh
-   cp .env.example .env
-   vim .env
-   ```
+# 2) 把 key 接入本机
+1panel-cli key use --url https://panel.example.com:41394 \
+  --key '<刚才的 secret>' --key-id <key 的 id>
 
-2. **环境检查**(建议每次操作前先执行):
+# 3) 自检
+1panel-cli doctor
 
-   ```sh
-   ./bin/1panel-cli doctor
-   ```
+# 4) 常用命令
+1panel-cli container updates                       # 谁有新版本
+1panel-cli container upgrade app --dry-run         # 先看计划
+1panel-cli container upgrade app --wait            # 提交并等待结果
+```
 
-3. **登录**:
+## API Key 的三条硬约束(必读)
 
-   ```sh
-   ./bin/1panel-cli login
-   ```
+1. **IP 白名单不能为空**。面板对空白名单的 key 一律拒绝。这是面板侧策略,CLI 不探测、不自动改写;`key create` 因此强制要求显式传 `--ip-whitelist`。
+2. **时间戳窗口**。key 的「API 密钥有效期」以分钟计,`0` 表示不校验;允许 +60s 时钟偏差。本机时钟偏差过大或该值过小都会报 `ErrApiConfigKeyTimeInvalid`。
+3. **不是所有接口都接受 key**。面板对部分接口强制要求登录会话(如取回 key 明文)。这些场景仍需 `login` 会话兜底 —— 所以是「key 为主、会话并存」,不是纯 key。
 
-4. **常用命令**:
-
-   ```sh
-   1panel-cli status                    # 检查登录状态
-   1panel-cli apps list --installed     # 已安装应用
-   1panel-cli apps install mysql --wait # 安装 MySQL(等待完成)
-   1panel-cli apps info mysql           # 应用详情 + 数据库连接信息
-   1panel-cli db list                   # 列出数据库
-   1panel-cli redis info redis          # Redis 状态与配置
-   1panel-cli web list                  # 列出网站/域名
-   1panel-cli firewall status           # 防火墙状态
-   1panel-cli api get core/auth/current # 调用面板任意 API
-   1panel-cli api list --filter templates # 发现源码注册的 API
-   ```
-
-完整命令速查见同目录 `commands.md`,CLI 详细用法与示例见 `cli/README.md`。
+`doctor` 会把这些错误码翻成可直接照做的提示。
 
 ## 配置说明(.env)
 
 | 变量 | 必填 | 说明 |
 |---|---|---|
-| `PANEL_URL` | 是 | 面板地址,可包含安全入口路径,如 `http://10.0.0.1:41394/abcdef1234` |
-| `PANEL_USERNAME` | 是 | 面板登录用户名 |
-| `PANEL_PASSWORD` | 是 | 面板登录密码 |
-| `PANEL_ENTRANCE` | 否 | 安全入口(也可从 `PANEL_URL` 路径自动识别) |
+| `PANEL_URL` | 是 | 面板地址,可包含安全入口路径 |
+| `PANEL_API_KEY` | 二选一 | API Key 明文;填了即进入 key 模式,不需要账号密码 |
+| `PANEL_KEY_ID` | 否 | key 的 id,建议填写 |
+| `PANEL_KEY_SIGN` | 否 | 签名版本 `auto`(默认)/ `md5` / `hmac-sha256` |
+| `PANEL_USERNAME` / `PANEL_PASSWORD` | 二选一 | 账号密码模式(`login` 用) |
+| `PANEL_ENTRANCE` | 否 | 安全入口(也可从 `PANEL_URL` 路径识别) |
 | `PANEL_LANGUAGE` | 否 | 请求语言,默认 `zh` |
-| `PANEL_NODE` | 否 | 多节点目标节点,默认 `local`;也可用 `--node` |
-| `PANEL_MFA_CODE` | 否 | 开启 MFA 时的动态验证码(自动化场景) |
-| `PANEL_CAPTCHA` / `PANEL_CAPTCHA_ID` | 否 | 登录验证码答案与 ID(配合外部 OCR 自动化) |
-| `PANEL_INSECURE` | 否 | 面板为 HTTPS 且使用自签名证书时设为 `true` |
-| `LINUX_SSH_USER` / `LINUX_SSH_PWD` | 否 | 面板所在主机的 SSH 凭据:`login` 自动写入面板本地 SSH 连接,`exec` 自动对齐(exec 默认以该用户执行,root 命令用 `--sudo`) |
+| `PANEL_NODE` | 否 | 多节点目标节点,默认 `local` |
+| `PANEL_MFA_CODE` | 否 | 开启 MFA 时的动态验证码 |
+| `PANEL_CAPTCHA` / `PANEL_CAPTCHA_ID` | 否 | 登录验证码答案与 ID |
+| `PANEL_INSECURE` | 否 | 面板为 HTTPS 且自签名时设 `true` |
 
-CLI 启动时依次从当前目录、可执行文件所在目录查找 `.env`,也可用 `--env <path>` 指定,或通过 `--profile <name>` 保存多套配置;同时支持环境变量与命令行参数。配置优先级:**命令行参数 > 环境变量 > .env 文件**。
+凭据查找顺序:`PANEL_API_KEY` 环境变量 → profile 文件里的 `auth` 块(`key use` 写入)→ profile 文件里的会话 cookie(`login` 写入)。
+
+CLI 启动时依次从当前目录、可执行文件所在目录查找 `.env`,也可用 `--env <path>` 指定,或通过 `--profile <name>` 保存多套配置。
 
 ## 安全说明
 
-- `.env` 包含面板登录密码,**请勿提交到版本库**(仓库已通过 `.gitignore` 忽略)。
-- 登录会话凭据保存在 `~/.config/1panel-cli/<profile>.json`(权限 0600),请勿泄露给他人。
-- 密码等敏感信息出现在命令行参数时,注意日志与 shell 历史脱敏。
+- `.env` 可能包含面板密码或 API Key 明文,**请勿提交到版本库**。
+- `key use` 会把 key 写入 `~/.config/1panel-cli/<profile>.json`(权限 0600)。
+- `api` 命令的响应默认脱敏:命中 `password` / `apikey` / `token` / `secret` / 私钥等字段输出为 `***REDACTED***`。
+- `container upgrade` 会在 `~/.config/1panel-cli/upgrade-history.jsonl` 记录升级前的镜像引用,便于事后追查。
 
 ## 仓库结构
 
 ```
 tech-1panel-cli/
 ├── SKILL.md               # 技能主体(触发条件、环境检查、命令速查、关键约定)
-├── commands.md            # 完整命令速查表(会话 / apps / db / redis / web / firewall / exec / api)
-├── .env.example           # 面板账号配置模板
+├── commands.md            # 完整命令速查表
+├── .env.example           # 配置模板
 ├── references/            # dev-v2 API 清单与兼容性审计
 ├── scripts/               # API 清单生成器
 ├── cli/                   # 1panel-cli Rust 源码
-│   ├── src/               #   源码模块
+│   ├── src/
 │   ├── Cargo.toml
-│   ├── README.md          #   CLI 使用文档
-│   └── .env.example
+│   └── README.md
 └── .github/workflows/
-    └── release.yml        # 构建二进制 → 打包 1panel-skill.zip → 发布到 Releases
-```
-
-## 发布产物
-
-GitHub Actions(打 `v*` tag 或手动触发)会构建 Linux x86_64 / aarch64 两种二进制,并打包为符合规范结构的 `1panel-skill.zip`:
-
-```
-1panel-skill.zip
-└── 1panel-skill/
-    ├── SKILL.md
-    ├── commands.md
-    ├── README.md
-    ├── .env.example       # 面板账号配置模板(根目录副本)
-    ├── references/
-    │   ├── compatibility-dev-v2.md
-    │   └── api-dev-v2.json
-    └── bin/
-        ├── .env.example   # 配置模板(复制为 .env 并填写,与二进制同目录)
-        └── 1panel-cli     # 可执行文件
+    └── release.yml        # 多平台构建 → 打包 → 发布 Releases
 ```
 
 ## License

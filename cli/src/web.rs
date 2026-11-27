@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::client::PanelClient;
-use crate::session::load_session;
+use crate::session::resolve;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,8 +93,8 @@ fn get_website(client: &PanelClient, domain: &str) -> Result<WebsiteItem> {
 }
 
 pub fn list(profile: &str) -> Result<()> {
-    let session = load_session(profile)?;
-    let client = PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)?;
+    let session = resolve(profile)?;
+    let client = PanelClient::from_session(&session)?;
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut total = 0i64;
     for page in 1..=20 {
@@ -156,8 +156,8 @@ pub struct ConfigOptions {
 }
 
 pub fn config(profile: &str, domain: &str, opts: &ConfigOptions) -> Result<()> {
-    let session = load_session(profile)?;
-    let client = PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)?;
+    let session = resolve(profile)?;
+    let client = PanelClient::from_session(&session)?;
     let website = get_website(&client, domain)?;
 
     if let Some(file) = &opts.file {
@@ -192,8 +192,8 @@ pub struct HttpsOptions {
 }
 
 pub fn https(profile: &str, domain: &str, opts: &HttpsOptions) -> Result<()> {
-    let session = load_session(profile)?;
-    let client = PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)?;
+    let session = resolve(profile)?;
+    let client = PanelClient::from_session(&session)?;
     let website = get_website(&client, domain)?;
 
     if opts.enable.is_none() && opts.ssl_id.is_none() && opts.cert_file.is_none() {
@@ -265,8 +265,8 @@ pub struct SslOptions {
 }
 
 pub fn ssl(profile: &str, domain: &str, opts: &SslOptions) -> Result<()> {
-    let session = load_session(profile)?;
-    let client = PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)?;
+    let session = resolve(profile)?;
+    let client = PanelClient::from_session(&session)?;
 
     let acme_account_id = find_or_create_acme(&client, &opts.email)?;
 
@@ -338,8 +338,8 @@ fn find_or_create_acme(client: &PanelClient, email: &str) -> Result<u64> {
 }
 
 pub fn upload(profile: &str, domain: &str, file: &str, to: &str) -> Result<()> {
-    let session = load_session(profile)?;
-    let client = PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)?;
+    let session = resolve(profile)?;
+    let client = PanelClient::from_session(&session)?;
     let website = get_website(&client, domain)?;
 
     let local = Path::new(file);
@@ -371,8 +371,8 @@ pub fn extract(
     to: &str,
     archive_type: &str,
 ) -> Result<()> {
-    let session = load_session(profile)?;
-    let client = PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)?;
+    let session = resolve(profile)?;
+    let client = PanelClient::from_session(&session)?;
     let website = get_website(&client, domain)?;
 
     let archive_path = if archive.starts_with('/') {
@@ -509,8 +509,8 @@ fn find_default_website_group(client: &PanelClient) -> Result<u64> {
 }
 
 pub fn create(profile: &str, domain: &str, opts: &CreateOptions) -> Result<()> {
-    let session = load_session(profile)?;
-    let client = PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)?;
+    let session = resolve(profile)?;
+    let client = PanelClient::from_session(&session)?;
 
     let openresty_id = find_openresty_install(&client)?;
     let group_id = find_default_website_group(&client)?;

@@ -162,18 +162,27 @@ jobs:
             解压后目录结构:
             ```
             1panel-skill/
-            ├── SKILL.md       # skill 主体(复制到 ~/.config/opencode/skills/1panel-cli/)
+            ├── SKILL.md       # skill 主体
             ├── commands.md    # 命令速查表
             ├── README.md
-            ├── .env.example   # 面板账号配置模板(复制为 .env 并填写)
+            ├── .env.example   # 配置模板(复制为 .env 并填写)
             ├── references/   # dev-v2 兼容性报告与源码 API 清单
             └── bin/
-                └── 1panel-cli # 可执行文件
+                └── 1panel-cli # 可执行文件(Windows 为 1panel-cli.exe)
             ```
 
             本版验证基线:1Panel dev-v2(统一防火墙 API + Docker 端口守护);兼容 v2.2.5 旧防火墙接口。
 
-            首次使用: 编辑 `.env` 填入 PANEL_URL / PANEL_USERNAME / PANEL_PASSWORD,运行 `./bin/1panel-cli doctor` 检查环境。
+            首次使用(推荐 API Key,无需账号密码):
+            ```
+            1panel-cli skill install                    # 装到 ~/.agents/skills 与 ~/.claude/skills
+            # 在 .env 或环境变量中设置 PANEL_URL + PANEL_API_KEY(可选 PANEL_KEY_ID)
+            1panel-cli doctor
+            1panel-cli container updates                # 谁有新版本
+            ```
+
+            本版要点:API Key 无状态凭据(key 为主、会话并存)、容器 force 升级与任务跟踪、
+            skill 自带安装;移除了 `exec`(不再提供在面板本机执行任意命令的能力)。
           files: dist/*.zip
           draft: false
           prerelease: false

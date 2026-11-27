@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::client::PanelClient;
-use crate::session::load_session;
+use crate::session::resolve;
 
 #[derive(Debug, Deserialize)]
 struct AppItem {
@@ -157,8 +157,8 @@ pub struct AppsQuery {
 }
 
 pub fn list(profile: &str, q: &AppsQuery) -> Result<()> {
-    let session = load_session(profile)?;
-    let client = PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)?;
+    let session = resolve(profile)?;
+    let client = PanelClient::from_session(&session)?;
 
     let tags = match &q.tag {
         Some(t) if !t.is_empty() => vec![t.clone()],
@@ -220,8 +220,8 @@ pub fn list(profile: &str, q: &AppsQuery) -> Result<()> {
 }
 
 pub fn tags(profile: &str) -> Result<()> {
-    let session = load_session(profile)?;
-    let client = PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)?;
+    let session = resolve(profile)?;
+    let client = PanelClient::from_session(&session)?;
     let resp: Value = client
         .get("api/v2/apps/tags")?
         .json()
@@ -330,8 +330,8 @@ fn get_conn_info(client: &PanelClient, app_key: &str, name: &str) -> Result<Data
 }
 
 pub fn info(profile: &str, name: &str) -> Result<()> {
-    let session = load_session(profile)?;
-    let client = PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)?;
+    let session = resolve(profile)?;
+    let client = PanelClient::from_session(&session)?;
 
     let installed = find_installed(&client, name)?;
     let detail = get_install_info(&client, installed.id)?;
@@ -454,8 +454,8 @@ fn new_uuid() -> String {
 }
 
 pub fn install(profile: &str, name: &str, opts: &InstallOptions) -> Result<()> {
-    let session = load_session(profile)?;
-    let client = PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)?;
+    let session = resolve(profile)?;
+    let client = PanelClient::from_session(&session)?;
 
     let app = get_app(&client, name)?;
     if app.installed {
@@ -567,8 +567,8 @@ pub struct ConfigOptions {
 }
 
 pub fn config(profile: &str, name: &str, opts: &ConfigOptions) -> Result<()> {
-    let session = load_session(profile)?;
-    let client = PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)?;
+    let session = resolve(profile)?;
+    let client = PanelClient::from_session(&session)?;
     let installed = find_installed(&client, name)?;
 
     if opts.set.is_empty() {
@@ -633,8 +633,8 @@ pub fn password(profile: &str, name: &str, value: &str) -> Result<()> {
     if value.is_empty() {
         return Err(anyhow!("密码不能为空"));
     }
-    let session = load_session(profile)?;
-    let client = PanelClient::new(&session.panel_url, Some(&session.cookies), session.insecure)?;
+    let session = resolve(profile)?;
+    let client = PanelClient::from_session(&session)?;
     let installed = find_installed(&client, name)?;
 
     let encoded = BASE64.encode(value.as_bytes());

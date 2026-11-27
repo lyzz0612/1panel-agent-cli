@@ -60,7 +60,7 @@ fn prompt(text: &str) -> Result<String> {
     Ok(line.trim().to_string())
 }
 
-fn now_string() -> String {
+pub fn now_string() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -86,6 +86,17 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
 }
 
 pub fn login(cfg: &PanelConfig, profile: &str) -> Result<Session> {
+    if cfg.is_api_key() {
+        return Err(anyhow!(
+            "当前 profile 处于 API Key 模式,不需要也不执行账号登录。\n\
+             如需改用账号密码登录: 先 unset PANEL_API_KEY(或从 .env 移除该行),再重跑 login。"
+        ));
+    }
+    if cfg.username.is_empty() || cfg.password.is_empty() {
+        return Err(anyhow!(
+            "账号登录需要 PANEL_USERNAME 与 PANEL_PASSWORD(两者都不能为空)"
+        ));
+    }
     let client = PanelClient::new(&cfg.url, None, cfg.insecure)?;
 
     let setting: ApiResp<LoginSetting> = client
@@ -157,6 +168,7 @@ pub fn login(cfg: &PanelConfig, profile: &str) -> Result<Session> {
         logged_in_at: now_string(),
         insecure: cfg.insecure,
         cookies: client.cookies(),
+        auth: None,
     };
     let path = save_session(&session)?;
 
@@ -165,19 +177,6 @@ pub fn login(cfg: &PanelConfig, profile: &str) -> Result<Session> {
         session.username, session.panel_name
     );
     println!("会话凭据已保存到: {}", path.display());
-
-    // 初始化面板本地 SSH 连接:.env 声明了 LINUX_SSH_USER/PWD 时立即写入,
-    // 保证 exec 默认以该用户执行,而不是残留的 root 连接(root 操作用 --sudo 提权)
-    if let (Some(user), Some(pwd)) = crate::config::linux_ssh_creds() {
-        match crate::exec::ensure_local_conn(profile, &user, &pwd, crate::exec::DEFAULT_SSH_PORT) {
-            Ok(()) => println!(
-                "面板本地 SSH 连接已配置为用户 {user}(exec 将以该用户执行;root 操作加 --sudo)"
-            ),
-            Err(e) => eprintln!(
-                "警告: 自动配置面板本地 SSH 连接失败: {e:#}\n(不影响登录;请修正 LINUX_SSH_USER/LINUX_SSH_PWD 后重跑 login,或运行 doctor 复查)"
-            ),
-        }
-    }
 
     Ok(session)
 }

@@ -89,23 +89,36 @@ POST /files/move/stop
 - 面板设置新增 `AllowIPTrustedProxies`,API 设置页新增 `apiTrustedProxies`(仅影响服务端解析客户端 IP,不影响 CLI)。
 - Dashboard 新增 NPU/GPU 字段(`npuData`、`pciBdfAddress` 等),纯响应扩展,不破坏解析。
 
-## 终端 WebSocket(exec 命令,v0.4.0 新增)
+## v0.5.0 的变化:移除终端 WebSocket 通道
 
-`exec` 命令依赖的终端接口在 v2.2.5 与 dev-v2 完全一致(`git diff v2.2.5 origin/dev-v2` 已复核 `core/utils/terminal/ws_session.go`、`agent/app/api/v2/terminal.go`、设置服务与 `/hosts/terminal/*` 路由均无差异):
+v0.4.x 曾提供 `exec`(经 `/hosts/terminal/local` 在面板本机执行单行命令)。v0.5.0 起**整体移除**:
+
+- 面板的终端 WS 是「任意命令执行」通道,无法按语义分类,因此也无法纳入审批分级;
+- 它依赖面板「设置 → 终端 → SSH 本地连接」凭据(CLI 侧还要 `LINUX_SSH_USER/PWD` 明文 SSH 口令);
+- 同类需求可用面板自带结构化接口覆盖:文件走 `/files/*`,容器与镜像走 `/containers/*`,
+  需要跑一段脚本时用 `/cronjobs` + `/cronjobs/handle`(界面上可见、有执行记录、可审批)。
+
+因此本报告不再记录 `/hosts/terminal/*` 与 `/settings/ssh*` 的兼容性细节。
+
+## API Key 鉴权(v0.5.0 新增)
+
+面板 dev-v2 的运行时代码(`core/app/auth/api_auth.go`)决定:
 
 ```
-GET /api/v2/hosts/terminal/local   # command/cols/rows 查询参数,WS 升级,会话 Cookie 认证
-POST /api/v2/settings/ssh          # 保存面板本地 SSH 连接(--sync-ssh 使用,password base64)
-GET /api/v2/settings/ssh/conn      # 读取本地连接配置(addr 为空即未配置)
-POST /api/v2/settings/ssh/default  # defaultConn=Disable & withReset=true 可清除本地连接
+md5 形态        panelToken == md5("1panel" + apiKey + timestamp)
+HMAC 形态       panelToken == HMAC-SHA256(apiKey, "1panel:" + timestamp)
+请求头          1Panel-Token / 1Panel-Timestamp / 1Panel-Key-ID? / 1Panel-Signature-Version?
+版本头取值      v1|md5|hmac-sha256;留空则服务端先试 md5 再试 hmac
+时间戳窗口      ApiKeyValidityTime(分钟);0 = 不校验;允许 +60s 时钟偏差;-1 = 一律拒绝
+IP 白名单       空白名单一律拒绝(IsIPInWhiteList 直接返回 false)
+CSRF            鉴权成功时 API_AUTH=true,CSRF 校验被豁免
 ```
 
-实测要点(2026-08-31,v2.2.5 面板):
+两代凭据并存:`core/auth/api/generate|update` 是旧版单 key(设置项);`core/auth/api/keys/*`
+是新版多 key(表存储,带 revision/状态/过期时间)。CLI 的 `key` 命令走新版接口。
 
-- WS 握手只需会话 Cookie + `CurrentNode: local`,无需 CSRF 与安全入口路径。
-- agent 发生的**错误以 Close 帧返回,但 payload 是裸错误文本,不含 RFC 6455 的 2 字节状态码**(gorilla `WriteControl(CloseMessage, err)` 的行为)。tungstenite 客户端解析时会把前 2 字节当作状态码,而 "fa"("failed to..." 开头)等不是合法状态码,于是整帧被替换为 `reason="Protocol violation"`,**原始错误文本不可读**。因此 `exec` 在收到 Close 帧后改用 `GET /settings/ssh/conn` 探测归因:addr 为空 → "本地 SSH 连接未配置";非空 → 提示凭据可能已变更可 `--sync-ssh` 覆盖。
-- 完成信号采用"随机哨兵携带 `$?`":实际注入 ` clear &&( <用户命令> ); echo __1PCLI_<token>_$?`。用户命令放进 `( )` 子 shell,`exit`/`exec` 类命令只结束子 shell,哨兵仍在外层执行并透传退出码(实测 `exec 'exit 7' --json` 返回 `exit_code:7` 且 CLI 退出码为 7)。
-- 命令正常结束(哨兵命中)后客户端主动关闭 WS;若用户命令杀掉外层 shell,WS 以 TCP EOF 结束(无 Close 帧),`exec` 报"连接被意外关闭"。
+引导顺序上的硬约束:`core/auth/api/keys/reveal` **不在** API Key 管理白名单里,因此取回明文
+必须有会话身份;`core/auth/api/keys/create` 则可由已有 key 身份调用(要求 panel 超管 owner)。
 
 ## 范围与限制
 
