@@ -80,14 +80,14 @@
 
 这一版把工具从「人用的命令行」改成「agent 用的工具」，三条硬约束：
 
-1. **无状态凭据优先** —— API Key 为主，账号会话兜底。agent 不需要密码、不需要过 MFA、不会因为会话过期而失效。
+1. **无状态凭据** —— 只用 API Key。agent 不需要密码、不需要过 MFA、不会因为会话过期而失效。
 2. **没有裸 shell 逃生门** —— 不提供「在面板本机执行任意命令」的接口。写操作一律走面板结构化 API（有审计、可分类、可审批）；面板 API 覆盖不到的事情不做，而不是留个洞。
 3. **长任务可判定** —— 面板写操作多为异步任务，`task wait` 把「已提交」变成明确的成功/失败。
 
 ### 技术栈
 
 - **语言**：Rust 2021（`clap` 解析、`reqwest` + `rustls` 收发、`serde` / `serde_json`）
-- **凭据**：API Key（现算签名头，无会话）或会话 Cookie（`login`）
+- **凭据**：API Key（现算签名头，无会话），由 `init` / `config` 写入 profile
 - **Skill 分发**：`SKILL.md` 随二进制编译内嵌，`skill install` 装出的版本必然与 CLI 版本一致
 - **发布**：推 tag 触发 GitHub Actions，构建 Linux x86_64 / aarch64（musl 静态）、Windows x86_64、macOS（Intel / Apple Silicon），发布到 Releases 与 npm（`@lyzz0612/1panel-agent-cli`），资产契约见 [docs/release-assets.md](docs/release-assets.md)
 
@@ -109,7 +109,7 @@ v0.6.0 是**破坏性改名**版本：工具与仓库名由 `1panel-cli` 改为 
 | Release 资产 | `1panel-skill*.zip` | `1panel-agent-cli-<target>.tar.gz` |
 | 调试开关 | `PANEL_CLI_DEBUG` | `PANEL_AGENT_CLI_DEBUG` |
 
-旧凭据目录**不会自动迁移**：升级后需重新 `skill install`，并用 `login` 或 `key use` 重建凭据。
+旧凭据目录**不会自动迁移**：升级后需重新 `skill install`，并用 `init` 重建配置。
 
 <p align="right">(<a href="#readme-top">返回顶部</a>)</p>
 
@@ -187,16 +187,16 @@ Skill 内容随二进制编译，`skill install` 装出来的版本必然与当�
 API Key 模式的最小闭环：
 
 ```sh
-# 1) 在面板「设置 → API 接口」创建 key，或直接用 CLI 创建（需已有会话或 key）
-1panel-agent-cli login                                   # 先用账号登录一次
-1panel-agent-cli key create --name agent \
-  --ip-whitelist 203.0.113.7 --show-secret         # 白名单必填，详见下方说明
+# 1) 在面板「设置 → API 接口」创建 key（IP 白名单必填，详见下方说明）
 
-# 2) 把 key 接入本机
-1panel-agent-cli key use --url https://panel.example.com:41394 \
-  --key '<刚才的 secret>' --key-id <key 的 id>
+# 2) 逐项配置本机：面板地址、API Key、Key ID、签名版本……
+1panel-agent-cli init
+#    非交互（agent / CI）：key 从 stdin 读，不进 shell 历史
+echo "$PANEL_KEY" | 1panel-agent-cli init --url https://panel.example.com:41394 --key - --key-id <id>
 
-# 3) 自检
+# 3) 查看 / 修改配置，自检
+1panel-agent-cli config show
+1panel-agent-cli config set insecure true                # 改单项；不带子命令的 config 为交互式逐项修改
 1panel-agent-cli doctor
 
 # 4) 常用命令
@@ -205,13 +205,14 @@ API Key 模式的最小闭环：
 1panel-agent-cli container upgrade app --wait            # 提交并等待结果
 ```
 
+已有一把 key 后，可用 `key create` 在面板上再建 key（如给另一台机器）。
 命令面按域划分，完整参数见 [`commands.md`](commands.md)：
 
 | 域 | 命令 | 说明 |
 |---|---|---|
-| 凭据 | `key use/create/list/reveal/revoke` | API Key 的本地接入与面板侧管理 |
-| 凭据 | `login` / `status` / `info` / `logout` | 账号密码会话（备选路径） |
-| 凭据 | `doctor` | 七项环境检查，含 API Key 自检与可执行修复提示 |
+| 配置 | `init` / `config` / `config show/set/unset` | 逐项初始化、修改、查看本机配置 |
+| 凭据 | `status` / `doctor` | 凭据检查；四项环境检查与可执行修复提示 |
+| 凭据 | `key create/list/revoke` | 面板侧 API Key 管理 |
 | 容器 | `container list/updates/check/upgrade` | 更新检测与 force 升级（语义同面板 UI） |
 | 任务 | `task wait/list` | 长任务阻塞到终态或查看历史 |
 | 应用商店 | `apps list/install/info/config/password/tags` | 含数据库与 Redis 连接信息 |
@@ -230,7 +231,7 @@ API Key 模式的最小闭环：
 
 1. **IP 白名单不能为空**。面板对空白名单的 key 一律拒绝。这是面板侧策略，CLI 不探测、不自动改写；`key create` 因此强制要求显式传 `--ip-whitelist`。
 2. **时间戳窗口**。key 的「API 密钥有效期」以分钟计，`0` 表示不校验；允许 +60s 时钟偏差。本机时钟偏差过大或该值过小都会报 `ErrApiConfigKeyTimeInvalid`。
-3. **不是所有接口都接受 key**。面板对部分接口强制要求登录会话（如取回 key 明文）。这些场景仍需 `login` 会话兜底 —— 所以是「key 为主、会话并存」，不是纯 key。
+3. **不是所有接口都接受 key**。面板对少数接口强制要求登录会话（如取回 key 明文）。本工具只用 API Key，这类接口无法调用，请在面板网页上操作。
 
 `doctor` 会把这些错误码翻成可直接照做的提示。
 
@@ -238,37 +239,34 @@ API Key 模式的最小闭环：
 
 <!-- CONFIG -->
 
-## 配置说明（.env）
+## 配置说明
 
-| 变量 | 必填 | 说明 |
-|---|---|---|
-| `PANEL_URL` | 是 | 面板地址，可包含安全入口路径 |
-| `PANEL_API_KEY` | 二选一 | API Key 明文；填了即进入 key 模式，不需要账号密码 |
-| `PANEL_KEY_ID` | 否 | key 的 id，建议填写 |
-| `PANEL_KEY_SIGN` | 否 | 签名版本 `auto`（默认）/ `md5` / `hmac-sha256` |
-| `PANEL_USERNAME` / `PANEL_PASSWORD` | 二选一 | 账号密码模式（`login` 用） |
-| `PANEL_ENTRANCE` | 否 | 安全入口（也可从 `PANEL_URL` 路径识别） |
-| `PANEL_LANGUAGE` | 否 | 请求语言，默认 `zh` |
-| `PANEL_NODE` | 否 | 多节点目标节点，默认 `local` |
-| `PANEL_MFA_CODE` | 否 | 开启 MFA 时的动态验证码 |
-| `PANEL_CAPTCHA` / `PANEL_CAPTCHA_ID` | 否 | 登录验证码答案与 ID |
-| `PANEL_INSECURE` | 否 | 面板为 HTTPS 且自签名时设 `true` |
+配置项由 `init` / `config` 写入 profile 文件，每项也可用环境变量覆盖：
 
-凭据查找顺序：`PANEL_API_KEY` 环境变量 → profile 文件里的 `auth` 块（`key use` 写入）→ profile 文件里的会话 cookie（`login` 写入）。
+| 项 | 环境变量 | 必填 | 说明 |
+|---|---|---|---|
+| `url` | `PANEL_URL` | 是 | 面板地址；带安全入口路径会自动去掉 |
+| `key` | `PANEL_API_KEY` | 是 | API Key 明文 |
+| `key-id` | `PANEL_KEY_ID` | 否 | key 的 id，建议填写 |
+| `sign` | `PANEL_KEY_SIGN` | 否 | 签名版本 `auto`（默认）/ `md5` / `hmac-sha256` |
+| `insecure` | `PANEL_INSECURE` | 否 | 面板为 HTTPS 且自签名时设 `true` |
+| `node` | `PANEL_NODE` / `--node` | 否 | 多节点目标节点，默认 `local` |
+| `language` | `PANEL_LANGUAGE` | 否 | 请求语言，默认 `zh` |
 
-CLI 启动时依次从当前目录、可执行文件所在目录查找 `.env`，也可用 `--env <path>` 指定，或通过 `--profile <name>` 保存多套配置。
+优先级：环境变量 > profile 文件 > 默认值，`config show` 会标出每项的来源。CLI 启动时依次从当前目录、可执行文件所在目录加载 `.env`（也可 `--env <path>` 指定），其中的变量按环境变量处理。用 `--profile <name>` 保存多套配置。
 
+v1.0.0 由 `key use` 写入的 profile 会自动识别；只有 `login` 会话的旧 profile 需 `init --force` 重建。
 <p align="right">(<a href="#readme-top">返回顶部</a>)</p>
 
 <!-- SECURITY -->
 
 ## 安全说明
 
-- `.env` 可能包含面板密码或 API Key 明文，**请勿提交到版本库**。
-- `key use` 会把 key 写入 `~/.config/1panel-agent-cli/<profile>.json`（权限 0600）。
+- `.env` 可能包含 API Key 明文，**请勿提交到版本库**。
+- `init` / `config` 会把 key 写入 `~/.config/1panel-agent-cli/<profile>.json`（权限 0600）；交互输入 key 时不回显，非交互可用 `--key -` 从 stdin 传入，避免进入 shell 历史。
 - `api` 命令的响应默认脱敏：命中 `password` / `apikey` / `token` / `secret` / 私钥等字段输出为 `***REDACTED***`。
 - `container upgrade` 会在 `~/.config/1panel-agent-cli/upgrade-history.jsonl` 记录升级前的镜像引用，便于事后追查。
-- API Key 模式下不发送 CSRF 头 —— 面板在 `API_AUTH=true` 时已豁免 CSRF 校验。
+- 不发送 CSRF 头 —— 面板在 `API_AUTH=true` 时已豁免 CSRF 校验。
 
 <p align="right">(<a href="#readme-top">返回顶部</a>)</p>
 
@@ -308,7 +306,7 @@ CLI 启动时依次从当前目录、可执行文件所在目录查找 `.env`，
 
 | 文档 | 内容 |
 |---|---|
-| [`SKILL.md`](SKILL.md) | Skill 主体：触发条件、七项环境检查、操作流程、关键约定 |
+| [`SKILL.md`](SKILL.md) | Skill 主体：触发条件、配置与环境检查、操作流程、关键约定 |
 | [`commands.md`](commands.md) | 全部命令与参数、示例 |
 | [`references/compatibility-dev-v2.md`](references/compatibility-dev-v2.md) | dev-v2 兼容性审计与改名对照表 |
 | [`references/api-dev-v2.json`](references/api-dev-v2.json) | 面板源码路由清单（`api list/describe` 的数据源） |

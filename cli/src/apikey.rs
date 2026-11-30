@@ -169,7 +169,7 @@ pub fn explain_auth_error(code: i64, message: &str) -> Option<String> {
     } else if raw == "ErrApiConfigKeyInvalid" || hit(&["密钥无效", "key invalid", "签名错误"]) {
         "key 校验未通过:secret 是否完整(不要带空格/换行)、--key-id 是否指向同一把 key"
     } else if raw == "ErrNotLogin" || hit(&["未登录", "not login"]) {
-        "该接口不接受 API Key 鉴权(面板对部分接口强制要求登录会话),请改用 login 会话方式"
+        "该接口不接受 API Key 鉴权(面板对部分接口强制要求登录会话),本工具无法调用,请在面板网页上操作"
     } else if code == 401 || code == 403 {
         // 兜底:鉴权失败但拿不到具体原因时,给出三分支清单
         "凭据被拒绝。依次排查:1) key 的 IP 白名单是否包含本机出口 IP;\

@@ -30,24 +30,24 @@ metadata:
 2. `<仓库>/cli/target/release/1panel-agent-cli`
 3. `PATH` 中的 `1panel-agent-cli`
 
-凭据二选一,推荐 API Key:
+只用 API Key 鉴权。先看是否已配置:
 
 ```sh
-# API Key(无状态,适合自动化)
-PANEL_URL=https://panel.example.com:41394
-PANEL_API_KEY=<secret>
-PANEL_KEY_ID=<key 的 id,建议填>
-PANEL_KEY_SIGN=auto          # auto / md5 / hmac-sha256
-
-# 或账号会话(备选,需要密码)
-PANEL_URL=... PANEL_USERNAME=admin PANEL_PASSWORD=...
+1panel-agent-cli config show       # 每项的生效值与来源,key 已脱敏
 ```
 
-也可用 `1panel-agent-cli key use --url ... --key ... --key-id ...` 把 key 写进 profile 文件(0600)。
+未配置时向用户要面板地址与 API Key,再非交互写入(key 走 stdin,不要放进命令行参数):
+
+```sh
+echo "<secret>" | 1panel-agent-cli init --url https://panel.example.com:41394 --key - --key-id <id>
+1panel-agent-cli config set sign hmac-sha256    # 单项修改;config unset <项> 清空
+```
+
+也可用环境变量 `PANEL_URL` / `PANEL_API_KEY` / `PANEL_KEY_ID` / `PANEL_KEY_SIGN` 覆盖 profile。不带子命令的 `config` 与无参数的 `init` 是交互式逐项问答,只适合人在终端里用。
 
 ## 操作流程
 
-任何面板操作前先执行,七项全通过再继续:
+任何面板操作前先执行,四项全通过再继续:
 
 ```sh
 1panel-agent-cli doctor
@@ -102,11 +102,10 @@ tag 本身要变(latest → 1.2.3)      → 只升容器不改 yaml,下次 compo
 ```sh
 # 凭据
 1panel-agent-cli status
-1panel-agent-cli info
+1panel-agent-cli config show
 1panel-agent-cli key create --name agent --ip-whitelist 203.0.113.7 --show-secret
 1panel-agent-cli key list
 1panel-agent-cli key revoke <id>
-1panel-agent-cli key reveal <id> --show-secret        # 面板只允许会话身份,可能需要先 login
 
 # 容器
 1panel-agent-cli container list

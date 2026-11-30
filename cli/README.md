@@ -13,15 +13,9 @@ cargo build --release --locked
 
 ## 凭据
 
-两种,优先 API Key:
+只支持 API Key:每次请求现算签名头,没有会话过期问题。配置用 `init` / `config` 写入 profile 文件,也可用环境变量 `PANEL_URL` / `PANEL_API_KEY` 等覆盖(优先级:环境变量 > profile > 默认值,`config show` 可查看每项来源)。
 
-| 模式 | 来源 | 说明 |
-|---|---|---|
-| API Key | `PANEL_API_KEY` 环境变量 / profile 文件 `auth` 块 | 无状态:每次请求现算签名头,没有会话过期问题 |
-| 会话 Cookie | `login` 写入 profile 文件 | 需要账号密码;部分面板接口强制要求 |
-
-查找顺序:`PANEL_API_KEY` → profile 文件 `auth` 块 → profile 文件 cookie。
-
+v1.0.0 及更早由 `key use` 写入的 profile 文件会被自动识别;只有 `login` 会话的旧文件需要重新 `init --force`。
 API Key 请求头(面板侧 `core/app/auth/api_auth.go`):
 
 ```
@@ -31,9 +25,9 @@ API Key 请求头(面板侧 `core/app/auth/api_auth.go`):
 1Panel-Signature-Version  可选;auto 时不发送,由面板自行判定
 ```
 
-`PANEL_KEY_SIGN` / `--sign` 可选 `auto`(默认)、`md5`、`hmac-sha256`。
+`sign` 配置项(或 `PANEL_KEY_SIGN`)可选 `auto`(默认)、`md5`、`hmac-sha256`。
 
-API Key 模式下不发送 CSRF 头 —— 面板在 `API_AUTH=true` 时已豁免 CSRF 校验。
+不发送 CSRF 头 —— 面板在 `API_AUTH=true` 时已豁免 CSRF 校验。
 
 ## 行为约定
 
@@ -45,7 +39,7 @@ API Key 模式下不发送 CSRF 头 —— 面板在 `API_AUTH=true` 时已豁�
 ## 本地文件
 
 ```
-~/.config/1panel-agent-cli/<profile>.json      凭据(0600;可能含 API Key 明文)
+~/.config/1panel-agent-cli/<profile>.json      profile 配置(0600;含 API Key 明文)
 ~/.config/1panel-agent-cli/upgrade-history.jsonl   容器升级前镜像引用记录
 ```
 
@@ -54,7 +48,9 @@ Windows 上为 `%APPDATA%\1panel-agent-cli\`。
 ## 常用
 
 ```sh
-1panel-agent-cli doctor                         # 七项环境检查
+1panel-agent-cli init                           # 逐项配置面板地址与 API Key
+1panel-agent-cli config show                    # 查看配置
+1panel-agent-cli doctor                         # 四项环境检查
 1panel-agent-cli container updates              # 谁有新版本
 1panel-agent-cli container upgrade app --dry-run
 1panel-agent-cli container upgrade app --wait

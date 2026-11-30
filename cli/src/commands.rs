@@ -2,7 +2,7 @@ use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 
 use crate::client::PanelClient;
-use crate::session::{delete_session, resolve};
+use crate::session::resolve;
 
 #[derive(Debug)]
 pub enum ApiMethod {
@@ -57,42 +57,30 @@ pub fn call_json(
     ))
 }
 
-pub fn status(profile: &str) -> Result<()> {
+/// 调 `core/auth/current` 验证凭据,成功返回面板身份名。
+pub fn check_current(profile: &str) -> Result<String> {
     let session = resolve(profile)?;
     let client = PanelClient::from_session(&session)?;
-    let resp: Value = client
-        .get("api/v2/core/auth/current")?
-        .json()
-        .map_err(|e| anyhow!("解析面板响应失败: {e}"))?;
-    let code = resp["code"].as_i64().unwrap_or(-1);
-    if code == 200 {
-        let name = resp["data"]["name"].as_str().unwrap_or(&session.username);
-        let role = resp["data"]["role"].as_str().unwrap_or("");
-        let panel = if session.panel_name.is_empty() {
-            session.panel_url.clone()
-        } else {
-            format!("{} ({})", session.panel_name, session.panel_url)
-        };
-        println!("已连接: {name} 角色: {role} 面板: {panel}");
-        println!("凭据模式: {}", session.auth_mode_label());
-        if let Ok((version, edition)) = panel_version(profile) {
-            println!("面板版本: {version} ({edition})");
+    let data = call_json(&client, "GET", "api/v2/core/auth/current", None, None)?;
+    Ok(data["name"].as_str().unwrap_or("(未知)").to_string())
+}
+
+pub fn status(profile: &str) -> Result<()> {
+    let session = resolve(profile)?;
+    match check_current(profile) {
+        Ok(name) => {
+            println!("已连接: {name} 面板: {}", session.panel_url);
+            println!("API Key: {}", session.auth.masked());
+            if let Ok((version, edition)) = panel_version(profile) {
+                println!("面板版本: {version} ({edition})");
+            }
         }
-        Ok(())
-    } else {
-        let message = resp["message"].as_str().unwrap_or("");
-        if let Some(hint) = crate::apikey::explain_auth_error(code, message) {
-            println!("凭据不可用: {hint}");
-        } else {
-            println!("会话已失效 (code={code}, message={message})");
+        Err(e) => {
+            println!("凭据不可用: {e:#}");
+            println!("请用 `1panel-agent-cli config show` 核对配置,或运行 doctor 排查。");
         }
-        if session.is_api_key() {
-            println!("请检查 PANEL_API_KEY / PANEL_KEY_ID / PANEL_KEY_SIGN,或运行 doctor 排查。");
-        } else {
-            println!("请重新运行 login 命令登录。");
-        }
-        Ok(())
     }
+    Ok(())
 }
 
 pub fn panel_version(profile: &str) -> Result<(String, String)> {
@@ -121,62 +109,6 @@ pub fn panel_version(profile: &str) -> Result<(String, String)> {
     ))
 }
 
-pub fn info(profile: &str) -> Result<()> {
-    let session = resolve(profile)?;
-    println!("profile     : {}", session.profile);
-    println!("面板地址    : {}", session.panel_url);
-    println!(
-        "安全入口    : {}",
-        if session.entrance.is_empty() {
-            "(未启用)".to_string()
-        } else {
-            session.entrance.clone()
-        }
-    );
-    println!("凭据模式    : {}", session.auth_mode_label());
-    if let Some(auth) = &session.auth {
-        println!(
-            "API Key     : {} (签名 {}, key id {})",
-            auth.masked(),
-            auth.sign_version().as_str(),
-            if auth.key_id.is_empty() {
-                "(未指定)"
-            } else {
-                &auth.key_id
-            }
-        );
-    } else {
-        println!("用户名      : {}", session.username);
-        let names: Vec<&str> = session.cookies.iter().map(|c| c.name.as_str()).collect();
-        println!("凭据 cookies: {} (值已隐藏)", names.join(", "));
-    }
-    println!("面板名称    : {}", session.panel_name);
-    println!("时间        : {}", session.logged_in_at);
-    let path = crate::session::session_path(profile)?;
-    if path.exists() {
-        println!("凭据文件    : {}", path.display());
-    } else if session.is_api_key() {
-        println!("凭据来源    : 环境变量 PANEL_API_KEY(尚未写入 profile 文件)");
-    } else {
-        println!("凭据文件    : {} (不存在)", path.display());
-    }
-    Ok(())
-}
-
-pub fn logout(profile: &str) -> Result<()> {
-    // API Key 模式下不发起服务器登出(会话可能本来就不存在),只清本地凭据
-    if let Ok(session) = resolve(profile) {
-        if !session.is_api_key() {
-            if let Ok(client) = PanelClient::from_session(&session) {
-                let _ = client.post("api/v2/core/auth/logout");
-            }
-        }
-    }
-    delete_session(profile)?;
-    println!("已退出登录,本地保存的凭据已清除。");
-    Ok(())
-}
-
 pub fn api_call(profile: &str, method: ApiMethod, path: &str, body: Option<&str>) -> Result<()> {
     let session = resolve(profile)?;
     let client = PanelClient::from_session(&session)?;
@@ -198,7 +130,6 @@ pub fn api_call(profile: &str, method: ApiMethod, path: &str, body: Option<&str>
     let status = resp.status();
     if std::env::var("PANEL_AGENT_CLI_DEBUG").is_ok() {
         eprintln!("[debug] {method:?} {full} -> {status}");
-        eprintln!("[debug] 凭据模式: {}", session.auth_mode_label());
     }
     let text = resp.text().unwrap_or_default();
 

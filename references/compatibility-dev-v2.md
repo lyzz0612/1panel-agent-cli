@@ -102,7 +102,7 @@ POST /files/move/stop
 | 凭据目录 | `~/.config/1panel-cli` | `~/.config/1panel-agent-cli` |
 | Release 产物 | `1panel-skill*.zip` | `1panel-agent-skill*.zip` |
 
-旧凭据目录**不会**自动迁移;若此前已 `login` 过,需重新 `login` 或 `key use` 一次。
+旧凭据目录**不会**自动迁移;升级后需用 `init` 重新配置一次。
 
 ### 移除终端 WebSocket 通道
 

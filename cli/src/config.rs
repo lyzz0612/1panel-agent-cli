@@ -1,24 +1,20 @@
 use anyhow::{anyhow, Context, Result};
 use std::env;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const ENV_URL: &str = "PANEL_URL";
-pub const ENV_ENTRANCE: &str = "PANEL_ENTRANCE";
-pub const ENV_USERNAME: &str = "PANEL_USERNAME";
-pub const ENV_PASSWORD: &str = "PANEL_PASSWORD";
-pub const ENV_MFA: &str = "PANEL_MFA_CODE";
-pub const ENV_CAPTCHA: &str = "PANEL_CAPTCHA";
-pub const ENV_CAPTCHA_ID: &str = "PANEL_CAPTCHA_ID";
 pub const ENV_LANGUAGE: &str = "PANEL_LANGUAGE";
 pub const ENV_INSECURE: &str = "PANEL_INSECURE";
 pub const ENV_NODE: &str = "PANEL_NODE";
-/// API Key 明文(不走 profile 文件时使用)
+/// API Key 明文
 pub const ENV_API_KEY: &str = "PANEL_API_KEY";
 /// API Key 的 ID,便于面板直达定位
 pub const ENV_KEY_ID: &str = "PANEL_KEY_ID";
 /// 签名版本: auto / md5 / hmac-sha256
 pub const ENV_KEY_SIGN: &str = "PANEL_KEY_SIGN";
 
+/// `--node` 全局参数按环境变量处理,优先级与 PANEL_NODE 相同。
 pub fn set_node_override(node: Option<&str>) {
     if let Some(node) = node.filter(|v| !v.trim().is_empty()) {
         env::set_var(ENV_NODE, node);
@@ -29,77 +25,11 @@ pub(crate) fn env_get(key: &str) -> Option<String> {
     env::var(key).ok().filter(|v| !v.trim().is_empty())
 }
 
-pub(crate) fn env_flag(key: &str) -> Option<bool> {
-    env_get(key).map(|v| {
-        matches!(
-            v.trim().to_lowercase().as_str(),
-            "1" | "true" | "yes" | "on"
-        )
-    })
-}
-
-pub(crate) fn env_api_key() -> Option<String> {
-    env_get(ENV_API_KEY)
-}
-
-pub(crate) fn env_key_id() -> Option<String> {
-    env_get(ENV_KEY_ID)
-}
-
-pub(crate) fn env_key_sign() -> Option<String> {
-    env_get(ENV_KEY_SIGN)
-}
-
-pub(crate) fn env_url() -> Option<String> {
-    env_get(ENV_URL)
-}
-
-pub(crate) fn env_entrance() -> Option<String> {
-    env_get(ENV_ENTRANCE)
-}
-
-pub(crate) fn env_insecure() -> Option<bool> {
-    env_flag(ENV_INSECURE)
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct ConfigOverrides {
-    pub url: Option<String>,
-    pub entrance: Option<String>,
-    pub username: Option<String>,
-    pub password: Option<String>,
-    pub mfa_code: Option<String>,
-    pub captcha: Option<String>,
-    pub captcha_id: Option<String>,
-    pub language: Option<String>,
-    pub insecure: Option<bool>,
-}
-
-#[derive(Debug, Clone)]
-pub struct ApiKeyConfig {
-    pub secret: String,
-    pub key_id: String,
-    pub sign: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct PanelConfig {
-    pub url: String,
-    pub entrance: String,
-    pub username: String,
-    pub password: String,
-    pub mfa_code: Option<String>,
-    pub captcha: Option<String>,
-    pub captcha_id: Option<String>,
-    pub language: String,
-    pub insecure: bool,
-    /// 非空表示处于 API Key 模式:此时不要求账号密码,login 也不可用。
-    pub api_key: Option<ApiKeyConfig>,
-}
-
-impl PanelConfig {
-    pub fn is_api_key(&self) -> bool {
-        self.api_key.is_some()
+pub(crate) fn parse_bool(raw: &str) -> Option<bool> {
+    match raw.trim().to_lowercase().as_str() {
+        "1" | "true" | "yes" | "y" | "on" => Some(true),
+        "0" | "false" | "no" | "n" | "off" | "" => Some(false),
+        _ => None,
     }
 }
 
@@ -112,23 +42,26 @@ pub fn load_env_file(env_path: Option<&Path>) -> Result<Option<PathBuf>> {
         dotenvy::from_path(p).with_context(|| format!("解析 .env 文件失败: {}", p.display()))?;
         return Ok(Some(p.to_path_buf()));
     }
+    if let Some(c) = find_env_file() {
+        dotenvy::from_path(&c).with_context(|| format!("解析 .env 文件失败: {}", c.display()))?;
+        return Ok(Some(c));
+    }
+    Ok(None)
+}
+
+/// 默认查找位置:当前目录与可执行文件所在目录下的 .env。
+pub fn find_env_file() -> Option<PathBuf> {
     let mut candidates = vec![PathBuf::from(".env")];
     if let Ok(exe) = env::current_exe() {
         if let Some(dir) = exe.parent() {
             candidates.push(dir.join(".env"));
         }
     }
-    for c in candidates {
-        if c.exists() {
-            dotenvy::from_path(&c)
-                .with_context(|| format!("解析 .env 文件失败: {}", c.display()))?;
-            return Ok(Some(c));
-        }
-    }
-    Ok(None)
+    candidates.into_iter().find(|p| p.exists())
 }
 
 /// Split `http://host:port/entrance` into (base_url, entrance).
+/// API Key 鉴权不经过安全入口,入口部分只用于提示。
 pub(crate) fn split_url(raw: &str) -> Result<(String, String)> {
     let raw = raw.trim().trim_end_matches('/');
     if raw.is_empty() {
@@ -159,76 +92,51 @@ pub(crate) fn split_url(raw: &str) -> Result<(String, String)> {
     }
 }
 
-impl PanelConfig {
-    pub fn from_env(overrides: &ConfigOverrides) -> Result<Self> {
-        let url = overrides
-            .url
-            .clone()
-            .or_else(env_url)
-            .ok_or_else(|| {
-                anyhow!("未配置面板地址: 请通过 --url 参数、环境变量 PANEL_URL 或 .env 文件提供")
-            })?;
-        let (base_url, url_entrance) = split_url(&url)?;
+pub fn now_string() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0) as i64;
+    let (y, mo, d) = civil_from_days(secs.div_euclid(86400));
+    let h = secs.rem_euclid(86400) / 3600;
+    let mi = secs.rem_euclid(3600) / 60;
+    let s = secs.rem_euclid(60);
+    format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02} (UTC)")
+}
 
-        let entrance = overrides
-            .entrance
-            .clone()
-            .or_else(env_entrance)
-            .or((!url_entrance.is_empty()).then_some(url_entrance))
-            .unwrap_or_default();
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as i64;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if m <= 2 { y + 1 } else { y }, m as i64, d)
+}
 
-        let api_key = env_api_key().map(|secret| ApiKeyConfig {
-            secret,
-            key_id: env_key_id().unwrap_or_default(),
-            sign: env_key_sign().unwrap_or_default(),
-        });
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        // API Key 模式下账号密码不是必需项(key 鉴权与登录账号无关)
-        let username = overrides
-            .username
-            .clone()
-            .or_else(|| env_get(ENV_USERNAME));
-        let password = overrides
-            .password
-            .clone()
-            .or_else(|| env_get(ENV_PASSWORD));
+    #[test]
+    fn split_url_strips_entrance_and_adds_scheme() {
+        assert_eq!(
+            split_url("https://p.example.com:41394/abc/").unwrap(),
+            ("https://p.example.com:41394".to_string(), "abc".to_string())
+        );
+        assert_eq!(
+            split_url("10.0.0.1:8080").unwrap(),
+            ("http://10.0.0.1:8080".to_string(), String::new())
+        );
+    }
 
-        let (username, password) = if api_key.is_some() {
-            (
-                username.unwrap_or_default(),
-                password.unwrap_or_default(),
-            )
-        } else {
-            (
-                username.ok_or_else(|| {
-                    anyhow!("未配置面板用户名: 请通过 --user 参数、环境变量 PANEL_USERNAME 或 .env 文件提供")
-                })?,
-                password.ok_or_else(|| {
-                    anyhow!("未配置面板密码: 请通过 --password 参数、环境变量 PANEL_PASSWORD 或 .env 文件提供(或改用 PANEL_API_KEY)")
-                })?,
-            )
-        };
-
-        let insecure = overrides.insecure.or_else(env_insecure).unwrap_or(false);
-
-        Ok(PanelConfig {
-            url: base_url,
-            entrance,
-            username,
-            password,
-            mfa_code: overrides.mfa_code.clone().or_else(|| env_get(ENV_MFA)),
-            captcha: overrides.captcha.clone().or_else(|| env_get(ENV_CAPTCHA)),
-            captcha_id: overrides
-                .captcha_id
-                .clone()
-                .or_else(|| env_get(ENV_CAPTCHA_ID)),
-            language: overrides
-                .language
-                .clone()
-                .or_else(|| env_get(ENV_LANGUAGE))
-                .unwrap_or_else(|| "zh".to_string()),
-            insecure,
-            api_key,
-        })
+    #[test]
+    fn parse_bool_accepts_common_forms() {
+        assert_eq!(parse_bool("Yes"), Some(true));
+        assert_eq!(parse_bool("off"), Some(false));
+        assert_eq!(parse_bool("maybe"), None);
     }
 }

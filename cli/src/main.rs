@@ -4,13 +4,12 @@ use std::path::PathBuf;
 
 mod apikey;
 mod apps;
-mod auth;
 mod catalog;
 mod client;
 mod commands;
 mod config;
+mod configcmd;
 mod container;
-mod crypto;
 mod db;
 mod doctor;
 mod firewall;
@@ -27,15 +26,15 @@ use commands::ApiMethod;
 #[command(
     name = "1panel-agent-cli",
     version,
-    about = "登录并调用 1Panel 面板 Web 服务的命令行工具",
-    after_help = "示例:\n  login       读取 .env 中的账号信息登录面板\n  status      检查当前登录状态\n  api get core/auth/current  调用面板 API"
+    about = "用 API Key 调用 1Panel 面板的命令行工具",
+    after_help = "示例:\n  init        逐项配置面板地址与 API Key\n  config show 查看当前配置\n  doctor      检查环境与凭据\n  api get core/auth/current  调用面板 API"
 )]
 struct Cli {
     /// .env 配置文件路径(默认查找当前目录与程序目录下的 .env)
     #[arg(short, long, global = true, value_name = "PATH")]
     env: Option<PathBuf>,
 
-    /// 会话 profile 名称,可同时保存多个面板的登录凭据
+    /// profile 名称,可同时保存多个面板的配置
     #[arg(
         short,
         long,
@@ -45,7 +44,7 @@ struct Cli {
     )]
     profile: String,
 
-    /// 目标节点标识(多节点面板使用;默认 local,也可设置 PANEL_NODE)
+    /// 目标节点标识(多节点面板使用;覆盖 profile 的 node,也可设置 PANEL_NODE;init 时写入 profile)
     #[arg(long, global = true, value_name = "NODE")]
     node: Option<String>,
 
@@ -55,39 +54,37 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// 登录 1Panel 面板并保存会话凭据
-    Login {
-        /// 面板地址,如 http://10.0.0.1:41394(可包含安全入口路径)
+    /// 初始化 profile:逐项配置面板地址、API Key 等(已提供参数的项不再询问)
+    Init {
+        /// 面板地址(可含安全入口路径,会自动去掉)
         #[arg(long)]
         url: Option<String>,
-        /// 面板安全入口(可从地址路径中自动识别)
+        /// API Key 明文;传 - 从 stdin 读取(推荐,避免进入 shell 历史)
         #[arg(long)]
-        entrance: Option<String>,
-        /// 面板用户名
+        key: Option<String>,
+        /// 面板 key ID
         #[arg(long)]
-        user: Option<String>,
-        /// 面板密码
+        key_id: Option<String>,
+        /// 签名版本: auto / md5 / hmac-sha256
         #[arg(long)]
-        password: Option<String>,
-        /// MFA 动态验证码(开启 MFA 时需要)
+        sign: Option<String>,
+        /// 信任自签名证书: true / false
         #[arg(long)]
-        mfa: Option<String>,
-        /// 验证码答案(面板要求验证码时需要)
+        insecure: Option<bool>,
+        /// 请求语言(默认 zh)
         #[arg(long)]
-        captcha: Option<String>,
-        /// 验证码 ID(与 --captcha 配合使用,用于预先获取的验证码)
+        language: Option<String>,
+        /// profile 已存在时覆盖重建
         #[arg(long)]
-        captcha_id: Option<String>,
-        /// 信任自签名证书
-        #[arg(long)]
-        insecure: bool,
+        force: bool,
     },
-    /// 检查当前登录状态
+    /// 修改或查看 profile 配置;不带子命令时交互式逐项修改
+    Config {
+        #[command(subcommand)]
+        action: Option<ConfigAction>,
+    },
+    /// 检查当前凭据并显示面板版本
     Status,
-    /// 查看已保存的会话凭据信息
-    Info,
-    /// 退出登录并清除本地保存的凭据
-    Logout,
     /// 使用已保存的凭据调用面板 API
     Api {
         #[command(subcommand)]
@@ -118,14 +115,10 @@ enum Commands {
         #[command(subcommand)]
         action: FirewallAction,
     },
-    /// 检查环境配置是否合格(会尝试登录并给出修复指导)
+    /// 检查配置、连通性与凭据(只报告问题,不改配置)
     #[command(alias = "check")]
-    Doctor {
-        /// 强制重新登录以验证 .env 中的账号密码
-        #[arg(long)]
-        force: bool,
-    },
-    /// API Key 凭据:写入本地 profile,或在面板上创建/查看/吊销
+    Doctor,
+    /// 在面板上创建/列出/吊销 API Key
     Key {
         #[command(subcommand)]
         action: KeyAction,
@@ -149,24 +142,6 @@ enum Commands {
 
 #[derive(Subcommand)]
 enum KeyAction {
-    /// 把已有 API Key 写入当前 profile(之后所有命令都以 key 身份工作)
-    Use {
-        /// 面板地址(可含安全入口路径);省略则沿用已有 profile 里的地址
-        #[arg(long)]
-        url: Option<String>,
-        /// API Key 明文
-        #[arg(long)]
-        key: String,
-        /// 面板 key ID(建议提供,面板可直达定位而不必遍历所有 key)
-        #[arg(long)]
-        key_id: Option<String>,
-        /// 签名版本: auto / md5 / hmac-sha256
-        #[arg(long, default_value = "auto")]
-        sign: String,
-        /// 面板为 HTTPS 且使用自签名证书
-        #[arg(long)]
-        insecure: bool,
-    },
     /// 在面板上创建 API Key
     Create {
         /// key 名称
@@ -206,17 +181,6 @@ enum KeyAction {
         #[arg(long)]
         include_revoked: bool,
     },
-    /// 取回明文 secret(面板只允许会话身份调用,key 身份会被拒)
-    Reveal {
-        /// API Key 的 id
-        id: String,
-        /// 版本号(省略时自动查最新)
-        #[arg(long)]
-        revision: Option<u64>,
-        /// 打印明文
-        #[arg(long)]
-        show_secret: bool,
-    },
     /// 吊销 API Key
     Revoke {
         /// API Key 的 id
@@ -227,6 +191,27 @@ enum KeyAction {
     },
 }
 
+#[derive(Subcommand)]
+enum ConfigAction {
+    /// 查看各项生效值与来源(环境变量 / profile / 默认值)
+    Show {
+        /// 显示 API Key 明文
+        #[arg(long)]
+        show_secret: bool,
+    },
+    /// 修改单项(非交互):url / key / key-id / sign / insecure / node / language
+    Set {
+        /// 配置项名
+        key: String,
+        /// 新值;传 - 从 stdin 读取
+        value: String,
+    },
+    /// 清空单项,回落到默认值
+    Unset {
+        /// 配置项名
+        key: String,
+    },
+}
 #[derive(Subcommand)]
 enum ContainerAction {
     /// 列出容器(带面板检测到的更新信息)
@@ -901,33 +886,34 @@ fn main() -> Result<()> {
     config::set_node_override(cli.node.as_deref());
 
     match cli.command {
-        Commands::Login {
+        Commands::Init {
             url,
-            entrance,
-            user,
-            password,
-            mfa,
-            captcha,
-            captcha_id,
+            key,
+            key_id,
+            sign,
             insecure,
-        } => {
-            let overrides = config::ConfigOverrides {
+            language,
+            force,
+        } => configcmd::init(
+            &cli.profile,
+            configcmd::InitArgs {
                 url,
-                entrance,
-                username: user,
-                password,
-                mfa_code: mfa,
-                captcha,
-                captcha_id,
-                insecure: Some(insecure),
-                language: None,
-            };
-            let cfg = config::PanelConfig::from_env(&overrides)?;
-            auth::login(&cfg, &cli.profile)?;
-        }
+                key,
+                key_id,
+                sign,
+                insecure,
+                node: cli.node.clone(),
+                language,
+                force,
+            },
+        )?,
+        Commands::Config { action } => match action {
+            None => configcmd::edit(&cli.profile)?,
+            Some(ConfigAction::Show { show_secret }) => configcmd::show(&cli.profile, show_secret)?,
+            Some(ConfigAction::Set { key, value }) => configcmd::set(&cli.profile, &key, value)?,
+            Some(ConfigAction::Unset { key }) => configcmd::set(&cli.profile, &key, String::new())?,
+        },
         Commands::Status => commands::status(&cli.profile)?,
-        Commands::Info => commands::info(&cli.profile)?,
-        Commands::Logout => commands::logout(&cli.profile)?,
         Commands::Api { action } => match action {
             ApiAction::List { filter } => catalog::list(&cli.profile, &filter)?,
             ApiAction::Describe { method, path } => {
@@ -1313,24 +1299,8 @@ fn main() -> Result<()> {
                 firewall::batch_add(&cli.profile, &ports, &opts)?;
             }
         },
-        Commands::Doctor { force } => doctor::doctor(&cli.profile, force)?,
+        Commands::Doctor => doctor::doctor(&cli.profile)?,
         Commands::Key { action } => match action {
-            KeyAction::Use {
-                url,
-                key,
-                key_id,
-                sign,
-                insecure,
-            } => {
-                let opts = keycmd::UseOptions {
-                    url,
-                    key,
-                    key_id,
-                    sign,
-                    insecure,
-                };
-                keycmd::use_key(&cli.profile, &opts)?;
-            }
             KeyAction::Create {
                 name,
                 ip_whitelist,
@@ -1357,11 +1327,6 @@ fn main() -> Result<()> {
                 page_size,
                 include_revoked,
             } => keycmd::list(&cli.profile, page, page_size, include_revoked)?,
-            KeyAction::Reveal {
-                id,
-                revision,
-                show_secret,
-            } => keycmd::reveal(&cli.profile, &id, revision, show_secret)?,
             KeyAction::Revoke { id, revision } => keycmd::revoke(&cli.profile, &id, revision)?,
         },
         Commands::Container { action } => match action {

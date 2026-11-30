@@ -1,38 +1,44 @@
 # 1panel-agent-cli v1.0.0 命令速查
 
-先运行 `1panel-agent-cli doctor`,确认七项检查通过。所有命令支持全局参数 `--env <PATH>`、`--profile <NAME>`、`--node <NODE>`;节点也可由 `PANEL_NODE` 设置。
+先运行 `1panel-agent-cli init` 配置面板地址与 API Key,再用 `1panel-agent-cli doctor` 确认四项检查通过。所有命令支持全局参数 `--env <PATH>`、`--profile <NAME>`、`--node <NODE>`;节点也可由 `PANEL_NODE` 设置。
 
-## 凭据模式
+## 配置
 
-两种凭据,推荐 API Key:
-
-| 模式 | 建立方式 | 适用 |
-|---|---|---|
-| API Key | `PANEL_API_KEY` 环境变量,或 `key use` 写入 profile | agent / CI / 日常(无会话过期、无需密码与 MFA) |
-| 会话 Cookie | `login` | 首次创建 key、取回 key 明文,以及面板强制要求会话的接口 |
-
-两者并存:key 为主,会话兜底。
-
-## 会话
+本工具只用 API Key 鉴权。每个 profile 存一份配置(`~/.config/1panel-agent-cli/<profile>.json`,0600)。
 
 | 命令 | 说明 |
 |---|---|
-| `login` | 使用本地账号源登录,保存会话 |
-| `status` | 检查当前凭据并显示面板版本/凭据模式 |
-| `info` | 查看脱敏后的凭据信息 |
-| `logout` | 清除本地保存的凭据 |
-| `doctor [--force]` | 七项检查:配置 / 凭据模式 / 连通性 / 凭据有效性 / 登录验证 / 面板版本 / API Key 自检 |
+| `init [--url URL] [--key SECRET\|-] [--key-id ID] [--sign S] [--insecure true\|false] [--language L] [--force]` | 新建 profile。交互终端下逐项询问(已给参数的项跳过);非交互时 `--url` 与 `--key` 必填。`--key -` 从 stdin 读 key。profile 已存在时需 `--force` |
+| `config` | 交互式逐项修改:回车保留当前值,非必填项输入 `-` 清空 |
+| `config show [--show-secret]` | 查看每项的生效值与来源(环境变量 / profile / 默认值),key 默认脱敏 |
+| `config set <项> <值>` | 非交互修改单项;值传 `-` 从 stdin 读 |
+| `config unset <项>` | 清空单项,回落到默认值 |
+| `status` | 检查当前凭据并显示面板版本 |
+| `doctor` | 四项检查:配置 / 连通性 / API Key 鉴权 / 面板版本。只报告,不改配置 |
 
-## key — API Key 凭据与管理
+配置项:
+
+| 项 | 环境变量 | 默认 | 说明 |
+|---|---|---|---|
+| `url` | `PANEL_URL` | 必填 | 面板地址;带安全入口路径会自动去掉 |
+| `key` | `PANEL_API_KEY` | 必填 | API Key 明文 |
+| `key-id` | `PANEL_KEY_ID` | 空 | key 的 id,填了面板可直达定位 |
+| `sign` | `PANEL_KEY_SIGN` | `auto` | `auto` / `md5` / `hmac-sha256` |
+| `insecure` | `PANEL_INSECURE` | `false` | 信任自签名证书 |
+| `node` | `PANEL_NODE` / `--node` | `local` | 多节点面板的目标节点 |
+| `language` | `PANEL_LANGUAGE` | `zh` | 请求语言 |
+
+优先级:环境变量(含 `.env` 与 `--node`)> profile > 默认值。
+
+## key — 面板侧 API Key 管理
 
 | 命令 | 说明 |
 |---|---|
-| `key use --url URL --key SECRET [--key-id ID] [--sign auto\|md5\|hmac-sha256] [--insecure]` | 把 key 写入 profile,之后所有命令以 key 身份工作 |
 | `key create --name NAME --ip-whitelist LIST [--description D] [--validity-minutes N] [--expires-at RFC3339] [--allow-app-binding] [--trusted-proxies P] [--show-secret]` | 在面板上创建 key |
 | `key list [--page N] [--page-size N] [--include-revoked]` | 列出面板上的 key |
-| `key reveal <ID> [--revision N] [--show-secret]` | 取回明文(面板仅允许会话身份调用) |
 | `key revoke <ID> [--revision N]` | 吊销 key |
 
+key 明文只在创建时返回一次;面板的「取回明文」接口只接受登录会话,本工具不提供。
 `--ip-whitelist` 是**必填**项:面板对空白名单的 key 一律拒绝。常用值 `0.0.0.0/0`(放行全部 IPv4)、`::/0`(IPv6)、或具体 IP/CIDR。
 
 `--validity-minutes` 是**时间戳校验窗口**(分钟),不是 key 寿命;`0` 表示不校验时间戳,上限 1440。key 寿命用 `--expires-at`。

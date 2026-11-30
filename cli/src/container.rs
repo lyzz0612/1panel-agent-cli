@@ -315,7 +315,7 @@ fn record_history(plan: &Plan, task_id: &str, force_pull: bool) {
     };
     let path = dir.join("upgrade-history.jsonl");
     let record = json!({
-        "at": crate::auth::now_string(),
+        "at": crate::config::now_string(),
         "taskID": task_id,
         "names": plan.names,
         "targetImage": plan.image,

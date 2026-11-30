@@ -110,7 +110,7 @@ pub fn install(targets: &[Target], scope: Scope) -> Result<()> {
         let manifest = Manifest {
             version: env!("CARGO_PKG_VERSION").to_string(),
             panel_baseline: "dev-v2".to_string(),
-            installed_at: crate::auth::now_string(),
+            installed_at: crate::config::now_string(),
             source: exe.display().to_string(),
         };
         write_file(
@@ -128,7 +128,7 @@ pub fn install(targets: &[Target], scope: Scope) -> Result<()> {
     for (dir, bin) in &installed {
         println!("  {}  (入口 bin/{bin})", dir.display());
     }
-    println!("\n自检: 先配置凭据(PANEL_URL + PANEL_API_KEY,或 login 会话),再跑 1panel-agent-cli doctor");
+    println!("\n自检: 先运行 1panel-agent-cli init 配置面板地址与 API Key,再跑 1panel-agent-cli doctor");
     Ok(())
 }
 
