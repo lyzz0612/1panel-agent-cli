@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 生成 6 个 npm 包目录:5 个平台包 + 1 个主包。
 //
-//   node npm/build.mjs --version 1.0.0 --bin-dir dist/bin --out dist/npm
+//   node npm/build.mjs --version 2.0.0 --bin-dir dist/bin --out dist/npm
 //
 // --bin-dir 下应有 <target>/<bin>(target 见 platforms.json)。
 // 输出 <out>/<目录>/package.json …,以及 <out>/publish-order.txt:

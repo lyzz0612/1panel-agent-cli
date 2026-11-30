@@ -4,7 +4,7 @@
 #   curl -fsSL https://github.com/lyzz0612/1panel-agent-cli/releases/latest/download/install.sh | sh
 #
 # 环境变量:
-#   PANEL_VERSION      指定版本(如 1.0.0 或 v1.0.0),默认最新
+#   PANEL_VERSION      指定版本(如 2.0.0 或 v2.0.0),默认最新
 #   PANEL_INSTALL_DIR  安装目录,默认 ~/.local/bin
 #
 # 重跑即升级(覆盖同一路径)。Windows 请用 npm 或 mise。
