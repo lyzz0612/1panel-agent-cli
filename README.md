@@ -9,6 +9,8 @@
   <p align="center">
     1Panel v2 面板管理 Skill + CLI —— 面向 agent 的无状态运维工具
     <br />
+    <em>前身 <code>tech-1panel-cli</code> / <code>1panel-cli</code>，v0.6.0 起更名为 <code>1panel-agent-cli</code></em>
+    <br />
     <a href="commands.md"><strong>命令速查表 »</strong></a>
     <br />
     <br />
@@ -63,7 +65,9 @@
 
 ## 关于本项目
 
-通过命令行工具 `1panel-agent-cli` 管理 [1Panel](https://1panel.cn) v2 面板。所有操作均通过面板官方 API 完成，效果与面板管理页面一致。
+`1panel-agent-cli` 是 1Panel v2 面板的命令行客户端 + 配套 Agent Skill。名字里的 **agent** 指目标使用者：它被设计成让 agent 调用，而不是给人手工敲。
+
+通过它管理 [1Panel](https://1panel.cn) v2 面板，所有操作均通过面板官方 API 完成，效果与面板管理页面一致。
 
 它同时提供两种形态：
 
@@ -95,7 +99,7 @@
 
 版本 **v0.6.0**，已具备日常面板运维的完整命令面（凭据、容器、任务、应用商店、数据库、Redis、网站、防火墙、API 兜底、Skill 自装）。
 
-v0.6.0 是**破坏性改名**版本：工具与仓库名由 `1panel-cli` 改为 `1panel-agent-cli`。
+v0.6.0 是**破坏性改名**版本：工具与仓库名由 `1panel-cli` 改为 `1panel-agent-cli`（仓库早期标题为 `tech-1panel-cli`）。GitHub 上旧仓库名会 301 重定向到新名，克隆地址与 Issues 链接一律以 `1panel-agent-cli` 为准。
 
 | 项目 | 旧 | 新 |
 |---|---|---|
@@ -122,6 +126,7 @@ v0.6.0 是**破坏性改名**版本：工具与仓库名由 `1panel-cli` 改为 
 ### 安装
 
 #### 方式一：从 Releases 下载（推荐）
+> v0.6.0 尚未打 tag 发布，下表的改名版资产要等首次发版后才出现；在那之前请用方式二源码构建。
 
 打开 [Releases](https://github.com/lyzz0612/1panel-agent-cli/releases)，按平台下载：
 
