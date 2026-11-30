@@ -1,46 +1,129 @@
-# 1panel-agent-cli v0.6.0 — 1Panel v2 面板管理 Skill + CLI
+<a id="readme-top"></a>
 
-通过命令行工具 `1panel-agent-cli` 管理 [1Panel](https://1panel.cn) 面板。所有操作均通过面板官方 API 完成,效果与面板管理页面一致。
+<!-- PROJECT SHIELDS -->
 
-当前验证基线为 **1Panel dev-v2**,同时兼容 v2.2.5 及更早稳定版的部分接口。详细审计见 [`references/compatibility-dev-v2.md`](references/compatibility-dev-v2.md)。
+<div align="center">
 
-项目同时提供:
+<h3 align="center">1panel-agent-cli</h3>
 
-- **Agent Skill**:符合 [Agent Skills](https://opencode.ai/docs/skills/) 标准的 `SKILL.md`,可直接用于 Claude Code 等工具,让 AI 通过 CLI 安全地完成面板运维。
-- **Rust CLI**:`1panel-agent-cli` 可执行文件,纯 Rust 实现,单文件无运行时依赖。
-- **自动发布**:GitHub Actions 构建 Linux x86_64 / aarch64、Windows x86_64、macOS(Intel / Apple Silicon)二进制,打包为 `1panel-agent-skill*.zip` 发布到 Releases。
+  <p align="center">
+    1Panel v2 面板管理 Skill + CLI —— 面向 agent 的无状态运维工具
+    <br />
+    <a href="commands.md"><strong>命令速查表 »</strong></a>
+    <br />
+    <br />
+    <a href="https://github.com/lyzz0612/1panel-agent-cli/issues">提交问题</a>
+    ·
+    <a href="SKILL.md">Skill 主体</a>
+    ·
+    <a href="references/compatibility-dev-v2.md">兼容性审计</a>
+  </p>
 
-## 设计取向
+[![Release][release-shield]][release-url]
+[![Version][version-shield]][release-url]
+[![Rust][rust-shield]][rust-url]
+[![Platform][platform-shield]][release-url]
+[![License][license-shield]][license-url]
 
-这一版把工具从「人用的命令行」改成「agent 用的工具」,三条硬约束:
+</div>
 
-1. **无状态凭据优先** —— API Key 为主,账号会话兜底。agent 不需要密码、不需要过 MFA、不会因为会话过期而失效。
-2. **没有裸 shell 逃生门** —— 不提供「在面板本机执行任意命令」的接口。写操作一律走面板结构化 API(有审计、可分类、可审批);面板 API 覆盖不到的事情不做,而不是留个洞。
-3. **长任务可判定** —— 面板写操作多为异步任务,`task wait` 把「已提交」变成明确的成功/失败。
+<!-- TABLE OF CONTENTS -->
+<details>
+  <summary>目录</summary>
+  <ol>
+    <li>
+      <a href="#关于本项目">关于本项目</a>
+      <ul>
+        <li><a href="#设计取向">设计取向</a></li>
+        <li><a href="#技术栈">技术栈</a></li>
+      </ul>
+    </li>
+    <li><a href="#当前状态">当前状态</a></li>
+    <li><a href="#快速开始">快速开始</a>
+      <ul>
+        <li><a href="#前置要求">前置要求</a></li>
+        <li><a href="#安装">安装</a></li>
+        <li><a href="#使用">使用</a></li>
+      </ul>
+    </li>
+    <li><a href="#api-key-的三条硬约束必读">API Key 的三条硬约束（必读）</a></li>
+    <li><a href="#配置说明env">配置说明（.env）</a></li>
+    <li><a href="#安全说明">安全说明</a></li>
+    <li><a href="#仓库结构">仓库结构</a></li>
+    <li><a href="#文档">文档</a></li>
+    <li><a href="#已知限制">已知限制</a></li>
+    <li><a href="#参与贡献">参与贡献</a></li>
+    <li><a href="#许可">许可</a></li>
+    <li><a href="#联系">联系</a></li>
+    <li><a href="#致谢">致谢</a></li>
+  </ol>
+</details>
 
-## 功能
+<!-- ABOUT THE PROJECT -->
 
-- **凭据**
-  - `key use` / `key create` / `key list` / `key reveal` / `key revoke` —— API Key 的本地接入与面板侧管理
-  - `login` / `status` / `info` / `logout` —— 账号密码会话(备选路径)
-  - `doctor` —— 七项环境检查,含 API Key 自检与鉴权错误的可执行提示
-- **容器 `container`**
-  - `updates` / `check` —— 谁有新版本(面板已算好 `hasUpdate` / `latestVersion`)
-  - `upgrade` —— force 升级,语义与面板 UI「容器 → 升级」完全一致(`forcePull` + 任务轮询)
-- **任务 `task`** —— `wait` 阻塞到终态,`list` 查看历史
-- **应用商店 `apps`** —— 列表/安装/详情(含数据库与 Redis 连接信息)/改配置/改 root 密码
-- **数据库 `db`** —— MySQL/MariaDB 数据库与用户增删改查、root 密码
-- **Redis `redis`** —— 实例状态、配置读写、密码
-- **网站 `web`** —— 网站列表、nginx 配置读写(保存后自动 reload)、HTTPS/SSL、文件上传与解压
-- **防火墙 `firewall`** —— 自动适配新版统一规则接口与 v2.2.5 旧接口,含 Docker 端口守护
-- **API `api`** —— 700+ 条源码路由目录,可 list/describe 并调用任意接口;响应默认脱敏
-- **Skill `skill`** —— `install` / `list` / `uninstall`,把自带 skill 装到 `~/.agents/skills` 与 `~/.claude/skills`
+## 关于本项目
 
-## 安装
+通过命令行工具 `1panel-agent-cli` 管理 [1Panel](https://1panel.cn) v2 面板。所有操作均通过面板官方 API 完成，效果与面板管理页面一致。
 
-### 方式一:从 Releases 下载(推荐)
+它同时提供两种形态：
 
-打开 [Releases](https://github.com/lyzz0612/1panel-agent-cli/releases),按平台下载:
+- **Agent Skill**：符合 [Agent Skills](https://opencode.ai/docs/skills/) 标准的 `SKILL.md`，可直接用于 Claude Code 等工具，让 AI 通过 CLI 安全地完成面板运维。
+- **Rust CLI**：`1panel-agent-cli` 可执行文件，纯 Rust 实现，单文件无运行时依赖。
+
+当前验证基线为 **1Panel dev-v2**，同时兼容 v2.2.5 及更早稳定版的部分接口。详细审计见 [`references/compatibility-dev-v2.md`](references/compatibility-dev-v2.md)。
+
+### 设计取向
+
+这一版把工具从「人用的命令行」改成「agent 用的工具」，三条硬约束：
+
+1. **无状态凭据优先** —— API Key 为主，账号会话兜底。agent 不需要密码、不需要过 MFA、不会因为会话过期而失效。
+2. **没有裸 shell 逃生门** —— 不提供「在面板本机执行任意命令」的接口。写操作一律走面板结构化 API（有审计、可分类、可审批）；面板 API 覆盖不到的事情不做，而不是留个洞。
+3. **长任务可判定** —— 面板写操作多为异步任务，`task wait` 把「已提交」变成明确的成功/失败。
+
+### 技术栈
+
+- **语言**：Rust 2021（`clap` 解析、`reqwest` + `rustls` 收发、`serde` / `serde_json`）
+- **凭据**：API Key（现算签名头，无会话）或会话 Cookie（`login`）
+- **Skill 分发**：`SKILL.md` 随二进制编译内嵌，`skill install` 装出的版本必然与 CLI 版本一致
+- **发布**：GitHub Actions 交叉编译 Linux x86_64 / aarch64、Windows x86_64、macOS（Intel / Apple Silicon），打包为 `1panel-agent-skill*.zip` 发布到 Releases
+
+<p align="right">(<a href="#readme-top">返回顶部</a>)</p>
+
+<!-- STATUS -->
+
+## 当前状态
+
+版本 **v0.6.0**，已具备日常面板运维的完整命令面（凭据、容器、任务、应用商店、数据库、Redis、网站、防火墙、API 兜底、Skill 自装）。
+
+v0.6.0 是**破坏性改名**版本：工具与仓库名由 `1panel-cli` 改为 `1panel-agent-cli`。
+
+| 项目 | 旧 | 新 |
+|---|---|---|
+| 二进制 / 包名 | `1panel-cli` / `panel_cli` | `1panel-agent-cli` / `panel_agent_cli` |
+| Skill 名与安装目录 | `1panel-cli` | `1panel-agent-cli` |
+| 凭据目录 | `~/.config/1panel-cli` | `~/.config/1panel-agent-cli` |
+| Release 资产 | `1panel-skill*.zip` | `1panel-agent-skill*.zip` |
+| 调试开关 | `PANEL_CLI_DEBUG` | `PANEL_AGENT_CLI_DEBUG` |
+
+旧凭据目录**不会自动迁移**：升级后需重新 `skill install`，并用 `login` 或 `key use` 重建凭据。
+
+<p align="right">(<a href="#readme-top">返回顶部</a>)</p>
+
+<!-- GETTING STARTED -->
+
+## 快速开始
+
+### 前置要求
+
+- 一台可访问的 1Panel v2 面板（验证基线为 dev-v2；v2.2.5 及更早版本仅部分接口兼容）
+- 面板侧有一个 API Key（可在「设置 → API 接口」创建，或用 CLI 的 `key create`）
+- 无需在目标机装 Rust：Release 产物是单文件可执行程序
+
+### 安装
+
+#### 方式一：从 Releases 下载（推荐）
+
+打开 [Releases](https://github.com/lyzz0612/1panel-agent-cli/releases)，按平台下载：
 
 | 文件 | 平台 |
 |---|---|
@@ -50,7 +133,7 @@
 | `1panel-agent-skill-macos.zip` | macOS Apple Silicon (aarch64) |
 | `1panel-agent-skill-macos-intel.zip` | macOS Intel (x86_64) |
 
-解压后结构:
+解压后结构：
 
 ```
 1panel-agent-skill/
@@ -66,33 +149,35 @@
     └── .env.example
 ```
 
-### 方式二:源码构建
+#### 方式二：源码构建
 
 ```sh
 git clone https://github.com/lyzz0612/1panel-agent-cli.git
 cd 1panel-agent-cli/cli
 cargo build --release --locked
-# 产物: cli/target/release/1panel-agent-cli(Windows 为 1panel-agent-cli.exe)
+# 产物: cli/target/release/1panel-agent-cli（Windows 为 1panel-agent-cli.exe）
 ```
 
-### 装到 agent(推荐用自带命令)
+#### 装到 agent（推荐用自带命令）
 
 ```sh
-1panel-agent-cli skill install                        # 用户级,装到 ~/.agents/skills 与 ~/.claude/skills
+1panel-agent-cli skill install                        # 用户级，装到 ~/.agents/skills 与 ~/.claude/skills
 1panel-agent-cli skill install --target claude        # 只装 Claude Code
-1panel-agent-cli skill install --project              # 装到当前目录(项目级)
+1panel-agent-cli skill install --project              # 装到当前目录（项目级）
 1panel-agent-cli skill list                           # 查看已安装
 ```
 
-Skill 内容随二进制编译,`skill install` 装出来的版本必然与当前 CLI 版本一致,可反复执行(覆盖写入)。
+Skill 内容随二进制编译，`skill install` 装出来的版本必然与当前 CLI 版本一致，可反复执行（覆盖写入）。
 
-## 快速开始(API Key 模式)
+### 使用
+
+API Key 模式的最小闭环：
 
 ```sh
-# 1) 在面板「设置 → API 接口」创建 key,或直接用 CLI 创建(需已有会话或 key)
+# 1) 在面板「设置 → API 接口」创建 key，或直接用 CLI 创建（需已有会话或 key）
 1panel-agent-cli login                                   # 先用账号登录一次
 1panel-agent-cli key create --name agent \
-  --ip-whitelist 203.0.113.7 --show-secret         # 白名单必填,详见下方说明
+  --ip-whitelist 203.0.113.7 --show-secret         # 白名单必填，详见下方说明
 
 # 2) 把 key 接入本机
 1panel-agent-cli key use --url https://panel.example.com:41394 \
@@ -107,49 +192,85 @@ Skill 内容随二进制编译,`skill install` 装出来的版本必然与当前
 1panel-agent-cli container upgrade app --wait            # 提交并等待结果
 ```
 
-## API Key 的三条硬约束(必读)
+命令面按域划分，完整参数见 [`commands.md`](commands.md)：
 
-1. **IP 白名单不能为空**。面板对空白名单的 key 一律拒绝。这是面板侧策略,CLI 不探测、不自动改写;`key create` 因此强制要求显式传 `--ip-whitelist`。
-2. **时间戳窗口**。key 的「API 密钥有效期」以分钟计,`0` 表示不校验;允许 +60s 时钟偏差。本机时钟偏差过大或该值过小都会报 `ErrApiConfigKeyTimeInvalid`。
-3. **不是所有接口都接受 key**。面板对部分接口强制要求登录会话(如取回 key 明文)。这些场景仍需 `login` 会话兜底 —— 所以是「key 为主、会话并存」,不是纯 key。
+| 域 | 命令 | 说明 |
+|---|---|---|
+| 凭据 | `key use/create/list/reveal/revoke` | API Key 的本地接入与面板侧管理 |
+| 凭据 | `login` / `status` / `info` / `logout` | 账号密码会话（备选路径） |
+| 凭据 | `doctor` | 七项环境检查，含 API Key 自检与可执行修复提示 |
+| 容器 | `container list/updates/check/upgrade` | 更新检测与 force 升级（语义同面板 UI） |
+| 任务 | `task wait/list` | 长任务阻塞到终态或查看历史 |
+| 应用商店 | `apps list/install/info/config/password/tags` | 含数据库与 Redis 连接信息 |
+| 数据库 | `db list/create/delete/users/user/passwd` | MySQL / MariaDB 数据库与用户 |
+| Redis | `redis list/info/config/passwd` | 实例状态、配置、密码 |
+| 网站 | `web list/create/config/https/ssl/upload/extract` | nginx 配置读写（保存后自动 reload） |
+| 防火墙 | `firewall ...`、`firewall docker ...` | 新旧接口自动适配 + Docker 端口守护 |
+| API | `api list/describe/get/post/put/delete` | 766 条源码路由目录，响应默认脱敏 |
+| Skill | `skill install/list/uninstall` | 把自带 skill 装到 agent 目录 |
+
+<p align="right">(<a href="#readme-top">返回顶部</a>)</p>
+
+<!-- API KEY CONSTRAINTS -->
+
+## API Key 的三条硬约束（必读）
+
+1. **IP 白名单不能为空**。面板对空白名单的 key 一律拒绝。这是面板侧策略，CLI 不探测、不自动改写；`key create` 因此强制要求显式传 `--ip-whitelist`。
+2. **时间戳窗口**。key 的「API 密钥有效期」以分钟计，`0` 表示不校验；允许 +60s 时钟偏差。本机时钟偏差过大或该值过小都会报 `ErrApiConfigKeyTimeInvalid`。
+3. **不是所有接口都接受 key**。面板对部分接口强制要求登录会话（如取回 key 明文）。这些场景仍需 `login` 会话兜底 —— 所以是「key 为主、会话并存」，不是纯 key。
 
 `doctor` 会把这些错误码翻成可直接照做的提示。
 
-## 配置说明(.env)
+<p align="right">(<a href="#readme-top">返回顶部</a>)</p>
+
+<!-- CONFIG -->
+
+## 配置说明（.env）
 
 | 变量 | 必填 | 说明 |
 |---|---|---|
-| `PANEL_URL` | 是 | 面板地址,可包含安全入口路径 |
-| `PANEL_API_KEY` | 二选一 | API Key 明文;填了即进入 key 模式,不需要账号密码 |
-| `PANEL_KEY_ID` | 否 | key 的 id,建议填写 |
-| `PANEL_KEY_SIGN` | 否 | 签名版本 `auto`(默认)/ `md5` / `hmac-sha256` |
-| `PANEL_USERNAME` / `PANEL_PASSWORD` | 二选一 | 账号密码模式(`login` 用) |
-| `PANEL_ENTRANCE` | 否 | 安全入口(也可从 `PANEL_URL` 路径识别) |
-| `PANEL_LANGUAGE` | 否 | 请求语言,默认 `zh` |
-| `PANEL_NODE` | 否 | 多节点目标节点,默认 `local` |
+| `PANEL_URL` | 是 | 面板地址，可包含安全入口路径 |
+| `PANEL_API_KEY` | 二选一 | API Key 明文；填了即进入 key 模式，不需要账号密码 |
+| `PANEL_KEY_ID` | 否 | key 的 id，建议填写 |
+| `PANEL_KEY_SIGN` | 否 | 签名版本 `auto`（默认）/ `md5` / `hmac-sha256` |
+| `PANEL_USERNAME` / `PANEL_PASSWORD` | 二选一 | 账号密码模式（`login` 用） |
+| `PANEL_ENTRANCE` | 否 | 安全入口（也可从 `PANEL_URL` 路径识别） |
+| `PANEL_LANGUAGE` | 否 | 请求语言，默认 `zh` |
+| `PANEL_NODE` | 否 | 多节点目标节点，默认 `local` |
 | `PANEL_MFA_CODE` | 否 | 开启 MFA 时的动态验证码 |
 | `PANEL_CAPTCHA` / `PANEL_CAPTCHA_ID` | 否 | 登录验证码答案与 ID |
 | `PANEL_INSECURE` | 否 | 面板为 HTTPS 且自签名时设 `true` |
 
-凭据查找顺序:`PANEL_API_KEY` 环境变量 → profile 文件里的 `auth` 块(`key use` 写入)→ profile 文件里的会话 cookie(`login` 写入)。
+凭据查找顺序：`PANEL_API_KEY` 环境变量 → profile 文件里的 `auth` 块（`key use` 写入）→ profile 文件里的会话 cookie（`login` 写入）。
 
-CLI 启动时依次从当前目录、可执行文件所在目录查找 `.env`,也可用 `--env <path>` 指定,或通过 `--profile <name>` 保存多套配置。
+CLI 启动时依次从当前目录、可执行文件所在目录查找 `.env`，也可用 `--env <path>` 指定，或通过 `--profile <name>` 保存多套配置。
+
+<p align="right">(<a href="#readme-top">返回顶部</a>)</p>
+
+<!-- SECURITY -->
 
 ## 安全说明
 
-- `.env` 可能包含面板密码或 API Key 明文,**请勿提交到版本库**。
-- `key use` 会把 key 写入 `~/.config/1panel-agent-cli/<profile>.json`(权限 0600)。
-- `api` 命令的响应默认脱敏:命中 `password` / `apikey` / `token` / `secret` / 私钥等字段输出为 `***REDACTED***`。
-- `container upgrade` 会在 `~/.config/1panel-agent-cli/upgrade-history.jsonl` 记录升级前的镜像引用,便于事后追查。
+- `.env` 可能包含面板密码或 API Key 明文，**请勿提交到版本库**。
+- `key use` 会把 key 写入 `~/.config/1panel-agent-cli/<profile>.json`（权限 0600）。
+- `api` 命令的响应默认脱敏：命中 `password` / `apikey` / `token` / `secret` / 私钥等字段输出为 `***REDACTED***`。
+- `container upgrade` 会在 `~/.config/1panel-agent-cli/upgrade-history.jsonl` 记录升级前的镜像引用，便于事后追查。
+- API Key 模式下不发送 CSRF 头 —— 面板在 `API_AUTH=true` 时已豁免 CSRF 校验。
+
+<p align="right">(<a href="#readme-top">返回顶部</a>)</p>
+
+<!-- REPO STRUCTURE -->
 
 ## 仓库结构
 
 ```
 1panel-agent-cli/
-├── SKILL.md               # 技能主体(触发条件、环境检查、命令速查、关键约定)
+├── SKILL.md               # 技能主体（触发条件、环境检查、命令速查、关键约定）
 ├── commands.md            # 完整命令速查表
 ├── .env.example           # 配置模板
 ├── references/            # dev-v2 API 清单与兼容性审计
+│   ├── api-dev-v2.json
+│   └── compatibility-dev-v2.md
 ├── scripts/               # API 清单生成器
 ├── cli/                   # 1panel-agent-cli Rust 源码
 │   ├── src/
@@ -159,6 +280,81 @@ CLI 启动时依次从当前目录、可执行文件所在目录查找 `.env`,�
     └── release.yml        # 多平台构建 → 打包 → 发布 Releases
 ```
 
-## License
+<p align="right">(<a href="#readme-top">返回顶部</a>)</p>
 
-MIT
+<!-- DOCS -->
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [`SKILL.md`](SKILL.md) | Skill 主体：触发条件、七项环境检查、操作流程、关键约定 |
+| [`commands.md`](commands.md) | 全部命令与参数、示例 |
+| [`references/compatibility-dev-v2.md`](references/compatibility-dev-v2.md) | dev-v2 兼容性审计与改名对照表 |
+| [`references/api-dev-v2.json`](references/api-dev-v2.json) | 面板源码路由清单（`api list/describe` 的数据源） |
+| [`cli/README.md`](cli/README.md) | CLI 自身的构建、凭据与行为约定（退出码、超时、脱敏） |
+
+<p align="right">(<a href="#readme-top">返回顶部</a>)</p>
+
+<!-- LIMITATIONS -->
+
+## 已知限制
+
+- **不提供任意命令执行**。没有 `exec`，也不会有：所有能力走面板结构化 API。
+- **取回 API Key 明文需要会话**。面板仅允许会话身份调用该接口，纯 key 模式下不可用。
+- **`latest` 漂移与 tag 变更要区分**。`forcePull` 能拉到新内容，但如果 compose 文件里写死了 tag，升级后下次 `compose up` 会拉回去，需要同时改 compose 文件。
+- **部分能力依赖新版面板**。更新检测、多 key 管理、统一防火墙与 Docker 端口守护要求 dev-v2 / v2.3+，旧版会明确报错。
+
+<p align="right">(<a href="#readme-top">返回顶部</a>)</p>
+
+<!-- CONTRIBUTING -->
+
+## 参与贡献
+
+1. Fork 本仓库
+2. 新建分支（`git checkout -b feat/xxx`）
+3. 提交改动（`git commit -m "feat: ..."`）
+4. 推送分支（`git push origin feat/xxx`）
+5. 发起 Pull Request
+
+改动命令面时请同步更新 [`commands.md`](commands.md) 与 [`SKILL.md`](SKILL.md)，并重新生成 `references/api-dev-v2.json`（`scripts/generate_api_catalog.py`）。
+
+<p align="right">(<a href="#readme-top">返回顶部</a>)</p>
+
+<!-- LICENSE -->
+
+## 许可
+
+MIT。
+
+<p align="right">(<a href="#readme-top">返回顶部</a>)</p>
+
+<!-- CONTACT -->
+
+## 联系
+
+- Issues：<https://github.com/lyzz0612/1panel-agent-cli/issues>
+- 仓库：<https://github.com/lyzz0612/1panel-agent-cli>
+
+<p align="right">(<a href="#readme-top">返回顶部</a>)</p>
+
+<!-- ACKNOWLEDGMENTS -->
+
+## 致谢
+
+- [1Panel](https://1panel.cn) —— 面板本体与官方 API
+- [othneildrew/Best-README-Template](https://github.com/othneildrew/Best-README-Template) —— README 结构基准
+
+<p align="right">(<a href="#readme-top">返回顶部</a>)</p>
+
+<!-- MARKDOWN LINKS & IMAGES -->
+<!-- https://www.markdownguide.org/basic-syntax/#reference-style-links -->
+
+[release-shield]: https://img.shields.io/github/actions/workflow/status/lyzz0612/1panel-agent-cli/release.yml?label=release
+[release-url]: https://github.com/lyzz0612/1panel-agent-cli/releases
+[version-shield]: https://img.shields.io/badge/version-0.6.0-blue
+[rust-shield]: https://img.shields.io/badge/Rust-2021-orange?logo=rust
+[rust-url]: https://www.rust-lang.org
+[platform-shield]: https://img.shields.io/badge/platform-linux%20%7C%20macOS%20%7C%20Windows-lightgrey
+[license-shield]: https://img.shields.io/badge/license-MIT-green
+[license-url]: https://opensource.org/licenses/MIT
