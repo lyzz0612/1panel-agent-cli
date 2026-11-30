@@ -1,4 +1,4 @@
-# 1panel-agent-cli v0.6.0 命令速查
+# 1panel-agent-cli v1.0.0 命令速查
 
 先运行 `1panel-agent-cli doctor`,确认七项检查通过。所有命令支持全局参数 `--env <PATH>`、`--profile <NAME>`、`--node <NODE>`;节点也可由 `PANEL_NODE` 设置。
 

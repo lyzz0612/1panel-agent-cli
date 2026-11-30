@@ -44,7 +44,7 @@ SHA256SUMS                                            以上 6 个文件的 sha2
 
 | 项 | 行为 |
 |---|---|
-| 版本 | 默认 `releases/latest/download/`（GitHub 重定向，不耗 API 额度）；`PANEL_VERSION=0.6.0` 走 `/download/v0.6.0/` |
+| 版本 | 默认 `releases/latest/download/`（GitHub 重定向，不耗 API 额度）；`PANEL_VERSION=1.0.0` 走 `/download/v1.0.0/` |
 | 平台 | `uname -s` / `uname -m` → 四个 triple；Windows 提示改用 npm / mise |
 | 校验 | 下载 `SHA256SUMS`，`sha256sum`（macOS 回落 `shasum -a 256`）比对，不符即失败 |
 | 目录 | `PANEL_INSTALL_DIR`，默认 `~/.local/bin`，不用 sudo |
@@ -54,11 +54,11 @@ SHA256SUMS                                            以上 6 个文件的 sha2
 
 ```sh
 mise use -g github:lyzz0612/1panel-agent-cli
-mise use -g github:lyzz0612/1panel-agent-cli@0.6.0
+mise use -g github:lyzz0612/1panel-agent-cli@1.0.0
 ```
 
 - `ubi:` 后端已在 mise 2026.11.14 之后移除，必须用 `github:`。
-- tag `v0.6.0` → mise 版本 `0.6.0`；tag 必须是 semver。
+- tag `v1.0.0` → mise 版本 `1.0.0`；tag 必须是 semver。
 - 有 `SHA256SUMS` 时 mise 自动校验。
 
 ## 5. npm
@@ -154,4 +154,4 @@ guard ──▶ build ×5 ──▶ release ──▶ npm
 | 项 | 如何确认 |
 |---|---|
 | aarch64 musl 原生编译、`ldd` 检查通过 | build job |
-| trusted publishing 链路 | 0.6.0 手工首发并配 trust 后，下一个 tag 的 npm job |
+| trusted publishing 链路 | v1.0.0 的 npm job |

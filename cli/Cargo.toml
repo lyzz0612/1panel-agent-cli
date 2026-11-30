@@ -1,6 +1,6 @@
 [package]
 name = "panel_agent_cli"
-version = "0.6.0"
+version = "1.0.0"
 edition = "2021"
 description = "Agent-oriented CLI for the 1Panel panel: API Key auth, container force upgrade, task tracking"
 license = "MIT"

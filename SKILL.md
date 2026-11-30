@@ -13,7 +13,7 @@ metadata:
   tool: 1panel-agent-cli
   panel: 1Panel
   verified-panel-version: dev-v2
-  version: 0.6.0
+  version: 1.0.0
 ---
 
 # 1panel-agent-cli — 1Panel v2 面板管理
