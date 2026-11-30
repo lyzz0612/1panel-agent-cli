@@ -208,7 +208,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write   # Secret Gate OIDC 换票 + npm provenance
+      id-token: write   # npm trusted publishing(OIDC)+ provenance,无需任何 npm token
     steps:
       - uses: actions/checkout@v7
 
@@ -231,18 +231,23 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Check npm CLI supports trusted publishing
+        run: |
+          set -euo pipefail
+          # trusted publishing 需要 npm >= 11.5.1
+          npm --version
+          node -e 'const [a,b,c]=process.argv[1].split(".").map(Number);process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$(npm --version)" \
+            || npm install -g npm@latest
 
       - name: Build npm packages
         run: node npm/build.mjs --version "${{ needs.guard.outputs.version }}" --bin-dir dist/bin --out dist/npm
 
-      - name: Fetch npm token from Secret Gate
-        uses: lyzz0612/shared-workflows/fetch-secrets@v1
-        with:
-          group: npm
-
+      # 认证走 npm trusted publishing:npmjs.com 上 6 个包都信任 lyzz0612/1panel-agent-cli 的 release.yml,
+      # npm CLI 用本 job 的 OIDC 令牌换短期发布凭据。不需要 NODE_AUTH_TOKEN,也不再从 Secret Gate 取 token。
       - name: Publish (platform packages first, main last)
         env:
-          NODE_AUTH_TOKEN: ${{ env.NPM_ACCESS_TOKEN }}
           VERSION: ${{ needs.guard.outputs.version }}
           PRERELEASE: ${{ needs.guard.outputs.prerelease }}
         run: |
@@ -258,5 +263,5 @@ jobs:
               continue
             fi
             echo "→ npm publish $name@$VERSION (tag=$DIST_TAG)"
-            (cd "dist/npm/$dir" && npm publish --provenance --access public --tag "$DIST_TAG")
+            (cd "dist/npm/$dir" && npm publish --access public --tag "$DIST_TAG")
           done < dist/npm/publish-order.txt

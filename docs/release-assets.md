@@ -10,7 +10,7 @@
 |---|---|---|
 | 安装脚本 | `curl -fsSL https://github.com/lyzz0612/1panel-agent-cli/releases/latest/download/install.sh \| sh` | 无 |
 | mise | `mise use -g github:lyzz0612/1panel-agent-cli` | 无 |
-| npm | `npm i -g @lyzz0612/1panel-agent-cli` / `npx @lyzz0612/1panel-agent-cli` | 6 次 `npm publish` |
+| npm | `npm i -g @lyzz0612/1panel-agent-cli` / `npx @lyzz0612/1panel-agent-cli` | 6 次 `npm publish`（trusted publishing，无 token） |
 
 不做：Homebrew / Scoop / crates.io / apt / winget。不再发布 `1panel-agent-skill*.zip`：`SKILL.md` 等已编进二进制，`skill install` 直接落盘。
 
@@ -99,28 +99,18 @@ Linux 只发 musl 静态二进制，glibc 宿主同样能跑。写 `libc: ["musl
 
 参数：`--access public`（scoped 包默认 private）、`--provenance`（公开仓库生成构建证明，复用 `id-token: write`）。带 `-` 的预发布版本用 dist-tag `next`，不覆盖 `latest`。
 
-### 5.5 npm token 来自 Secret Gate
+### 5.5 认证：npm trusted publishing（无 token）
 
-```yaml
-permissions:
-  id-token: write
-steps:
-  - uses: lyzz0612/shared-workflows/fetch-secrets@v1
-    with:
-      group: npm          # gate-url 用默认 https://secret-gate.skyup.top
-  - run: npm publish ...
-    env:
-      NODE_AUTH_TOKEN: ${{ env.NPM_ACCESS_TOKEN }}
-```
+npm job 不持有任何 npm token。6 个包在 npmjs.com 上都配置了 trusted publisher：GitHub Actions，仓库 `lyzz0612/1panel-agent-cli`，workflow `release.yml`，允许 `npm publish`。npm CLI（≥ 11.5.1）检测到 `id-token: write` 后，用 job 的 OIDC 令牌换取短期发布凭据，并自动生成 provenance。
 
-2026-11-30 用 guest AppKey 实测：`npm` 组只有 `access_token` 一个 key，归一化后的环境变量是 `NPM_ACCESS_TOKEN`。
+为什么不用 token：最初从 Secret Gate 取 `npm/access_token`（`NPM_ACCESS_TOKEN`），首跑时 npm 返回 `EOTP`，并提示「绕过 2FA 的 token 正在被限制直接发包」。新建的写权限 granular token 最长 90 天有效，需要定期轮换。
 
-首次接入的两步（gate 后台手工完成）：
+要点：
 
-1. 首次运行 npm job，本仓库的 OIDC 身份自动登记为 guest，fetch-secrets 以 `masked=true` 失败；
-2. 后台「用户」页提级 normal，「授权」页授 `npm` 组，重跑。
-
-准入规则 `event_name=^(push|workflow_dispatch)$` 覆盖 tag push。token 需是 Automation 或绕过 2FA 的 granular token，且在 org `lyzz0612` 有发包权限；权限不对时 npm 报 `EOTP` 或 `404 Not Found - PUT`（后者不是重名）。
+- trusted publisher 只能配在已存在的包上，所以 0.6.0 由本地登录账号手工首发，随后用 `npm trust github <包> --file release.yml --repo lyzz0612/1panel-agent-cli --allow-publish` 逐个配置；
+- 新增平台包时，同样要先手工发一次、再配 trust；
+- workflow 文件名改了，6 个包的 trust 都要重配；
+- `package.json` 的 `repository.url` 必须与 GitHub 仓库完全一致（`build.mjs` 已写入）。
 
 ## 6. 版本与触发
 
@@ -147,7 +137,7 @@ guard ──▶ build ×5 ──▶ release ──▶ npm
 | guard | read | tag 是 semver 且等于 Cargo.toml 版本 |
 | build ×5 | read | 编译、静态链接检查、上传裸二进制 artifact |
 | release | contents: write | 扁平 tar.gz + install.sh + SHA256SUMS → GitHub Release |
-| npm | id-token: write | 生成 6 个包 → fetch-secrets → 平台包 → 主包 |
+| npm | id-token: write | 生成 6 个包 → trusted publishing 发布：平台包 → 主包 |
 
 失败恢复：npm publish 之前的任何失败，删 tag 重推即可；npm 一旦发出，该版本号就用掉了，修复只能发下一个版本。
 
@@ -164,5 +154,4 @@ guard ──▶ build ×5 ──▶ release ──▶ npm
 | 项 | 如何确认 |
 |---|---|
 | aarch64 musl 原生编译、`ldd` 检查通过 | build job |
-| gate 侧提级与授权 | npm job 首跑失败后按 §5.5 处理 |
-| `npm/access_token` 类型与 org 权限 | 第一次 publish |
+| trusted publishing 链路 | 0.6.0 手工首发并配 trust 后，下一个 tag 的 npm job |

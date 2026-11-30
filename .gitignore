@@ -6,3 +6,6 @@ cli/target/
 *.zip
 # Python 缂撳瓨
 __pycache__/
+
+# 本地发布产物
+dist/
