@@ -1,4 +1,4 @@
-# 1panel-agent-cli v2.0.0
+# 1panel-agent-cli v2.0.1
 
 `1panel-agent-cli` 是 1Panel v2 面板的命令行客户端,纯 Rust 实现、单文件无运行时依赖。
 项目级功能与完整命令表见仓库根目录的 [`README.md`](../README.md) 与 [`commands.md`](../commands.md);本文只写 CLI 自身的构建、凭据与行为约定。

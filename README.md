@@ -97,7 +97,7 @@
 
 ## 当前状态
 
-版本 **v2.0.0**，已具备日常面板运维的完整命令面（配置、容器、任务、应用商店、数据库、Redis、网站、防火墙、API 兜底、Skill 自装）。
+版本 **v2.0.1**，已具备日常面板运维的完整命令面（配置、容器、任务、应用商店、数据库、Redis、网站、防火墙、API 兜底、Skill 自装）。
 
 v0.6.0 是**破坏性改名**版本：工具与仓库名由 `1panel-cli` 改为 `1panel-agent-cli`（仓库早期标题为 `tech-1panel-cli`）。GitHub 上旧仓库名会 301 重定向到新名，克隆地址与 Issues 链接一律以 `1panel-agent-cli` 为准。
 
@@ -131,13 +131,13 @@ v0.6.0 是**破坏性改名**版本：工具与仓库名由 `1panel-cli` 改为 
 curl -fsSL https://github.com/lyzz0612/1panel-agent-cli/releases/latest/download/install.sh | sh
 ```
 
-装到 `~/.local/bin`，下载后按 `SHA256SUMS` 校验；重跑即升级。`PANEL_VERSION=2.0.0` 指定版本，`PANEL_INSTALL_DIR=/usr/local/bin` 改安装目录。Linux 产物是 musl 静态链接，Debian / Ubuntu / CentOS / Alpine 通用。
+装到 `~/.local/bin`，下载后按 `SHA256SUMS` 校验；重跑即升级。`PANEL_VERSION=2.0.1` 指定版本，`PANEL_INSTALL_DIR=/usr/local/bin` 改安装目录。Linux 产物是 musl 静态链接，Debian / Ubuntu / CentOS / Alpine 通用。
 
 #### 方式二：mise（任意平台）
 
 ```sh
 mise use -g github:lyzz0612/1panel-agent-cli          # 最新
-mise use -g github:lyzz0612/1panel-agent-cli@2.0.0    # 固定版本
+mise use -g github:lyzz0612/1panel-agent-cli@2.0.1    # 固定版本
 ```
 
 #### 方式三：npm（任意平台，含 Windows）
@@ -370,7 +370,7 @@ MIT。
 
 [release-shield]: https://img.shields.io/github/actions/workflow/status/lyzz0612/1panel-agent-cli/release.yml?label=release
 [release-url]: https://github.com/lyzz0612/1panel-agent-cli/releases
-[version-shield]: https://img.shields.io/badge/version-2.0.0-blue
+[version-shield]: https://img.shields.io/badge/version-2.0.1-blue
 [rust-shield]: https://img.shields.io/badge/Rust-2021-orange?logo=rust
 [rust-url]: https://www.rust-lang.org
 [platform-shield]: https://img.shields.io/badge/platform-linux%20%7C%20macOS%20%7C%20Windows-lightgrey
