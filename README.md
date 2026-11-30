@@ -89,7 +89,7 @@
 - **语言**：Rust 2021（`clap` 解析、`reqwest` + `rustls` 收发、`serde` / `serde_json`）
 - **凭据**：API Key（现算签名头，无会话）或会话 Cookie（`login`）
 - **Skill 分发**：`SKILL.md` 随二进制编译内嵌，`skill install` 装出的版本必然与 CLI 版本一致
-- **发布**：GitHub Actions 交叉编译 Linux x86_64 / aarch64、Windows x86_64、macOS（Intel / Apple Silicon），打包为 `1panel-agent-skill*.zip` 发布到 Releases
+- **发布**：推 tag 触发 GitHub Actions，构建 Linux x86_64 / aarch64（musl 静态）、Windows x86_64、macOS（Intel / Apple Silicon），发布到 Releases 与 npm（`@lyzz0612/1panel-agent-cli`），资产契约见 [docs/release-assets.md](docs/release-assets.md)
 
 <p align="right">(<a href="#readme-top">返回顶部</a>)</p>
 
@@ -106,7 +106,7 @@ v0.6.0 是**破坏性改名**版本：工具与仓库名由 `1panel-cli` 改为 
 | 二进制 / 包名 | `1panel-cli` / `panel_cli` | `1panel-agent-cli` / `panel_agent_cli` |
 | Skill 名与安装目录 | `1panel-cli` | `1panel-agent-cli` |
 | 凭据目录 | `~/.config/1panel-cli` | `~/.config/1panel-agent-cli` |
-| Release 资产 | `1panel-skill*.zip` | `1panel-agent-skill*.zip` |
+| Release 资产 | `1panel-skill*.zip` | `1panel-agent-cli-<target>.tar.gz` |
 | 调试开关 | `PANEL_CLI_DEBUG` | `PANEL_AGENT_CLI_DEBUG` |
 
 旧凭据目录**不会自动迁移**：升级后需重新 `skill install`，并用 `login` 或 `key use` 重建凭据。
@@ -125,36 +125,44 @@ v0.6.0 是**破坏性改名**版本：工具与仓库名由 `1panel-cli` 改为 
 
 ### 安装
 
-#### 方式一：从 Releases 下载（推荐）
-> v0.6.0 尚未打 tag 发布，下表的改名版资产要等首次发版后才出现；在那之前请用方式二源码构建。
+#### 方式一：安装脚本（Linux / macOS）
 
-打开 [Releases](https://github.com/lyzz0612/1panel-agent-cli/releases)，按平台下载：
+```sh
+curl -fsSL https://github.com/lyzz0612/1panel-agent-cli/releases/latest/download/install.sh | sh
+```
+
+装到 `~/.local/bin`，下载后按 `SHA256SUMS` 校验；重跑即升级。`PANEL_VERSION=0.6.0` 指定版本，`PANEL_INSTALL_DIR=/usr/local/bin` 改安装目录。Linux 产物是 musl 静态链接，Debian / Ubuntu / CentOS / Alpine 通用。
+
+#### 方式二：mise（任意平台）
+
+```sh
+mise use -g github:lyzz0612/1panel-agent-cli          # 最新
+mise use -g github:lyzz0612/1panel-agent-cli@0.6.0    # 固定版本
+```
+
+#### 方式三：npm（任意平台，含 Windows）
+
+```sh
+npm i -g @lyzz0612/1panel-agent-cli
+# 或不安装直接运行
+npx @lyzz0612/1panel-agent-cli doctor
+```
+
+npm 按平台只装对应的二进制包，无安装脚本，pnpm 无需配置构建白名单。
+
+#### 手动下载
+
+[Releases](https://github.com/lyzz0612/1panel-agent-cli/releases) 里每个平台一个 `1panel-agent-cli-<target>.tar.gz`，解压即是单个可执行文件：
 
 | 文件 | 平台 |
 |---|---|
-| `1panel-agent-skill.zip` | Linux x86_64 |
-| `1panel-agent-skill-aarch64.zip` | Linux aarch64 |
-| `1panel-agent-skill-windows.zip` | Windows x86_64 |
-| `1panel-agent-skill-macos.zip` | macOS Apple Silicon (aarch64) |
-| `1panel-agent-skill-macos-intel.zip` | macOS Intel (x86_64) |
+| `1panel-agent-cli-x86_64-unknown-linux-musl.tar.gz` | Linux x86_64 |
+| `1panel-agent-cli-aarch64-unknown-linux-musl.tar.gz` | Linux aarch64 |
+| `1panel-agent-cli-x86_64-pc-windows-gnu.tar.gz` | Windows x86_64 |
+| `1panel-agent-cli-aarch64-apple-darwin.tar.gz` | macOS Apple Silicon |
+| `1panel-agent-cli-x86_64-apple-darwin.tar.gz` | macOS Intel |
 
-解压后结构：
-
-```
-1panel-agent-skill/
-├── SKILL.md
-├── commands.md
-├── README.md
-├── .env.example
-├── references/
-│   ├── compatibility-dev-v2.md
-│   └── api-dev-v2.json
-└── bin/
-    ├── 1panel-agent-cli        # Windows 为 1panel-agent-cli.exe
-    └── .env.example
-```
-
-#### 方式二：源码构建
+#### 源码构建
 
 ```sh
 git clone https://github.com/lyzz0612/1panel-agent-cli.git
@@ -281,8 +289,15 @@ CLI 启动时依次从当前目录、可执行文件所在目录查找 `.env`，
 │   ├── src/
 │   ├── Cargo.toml
 │   └── README.md
+├── install.sh             # curl | sh 安装脚本（随 Release 发布）
+├── npm/                   # npm 主包 launcher 与 6 个包的生成脚本
+│   ├── cli.js
+│   ├── platforms.json
+│   └── build.mjs
+├── docs/
+│   └── release-assets.md  # 发布资产与分发契约
 └── .github/workflows/
-    └── release.yml        # 多平台构建 → 打包 → 发布 Releases
+    └── release.yml        # 推 tag → 多平台构建 → Releases → npm
 ```
 
 <p align="right">(<a href="#readme-top">返回顶部</a>)</p>

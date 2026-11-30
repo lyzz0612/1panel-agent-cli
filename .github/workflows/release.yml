@@ -1,58 +1,78 @@
 name: Release
 
+# 推 tag vX.Y.Z 触发。版本真源是 tag;guard 断言它与 cli/Cargo.toml 一致。
+# 资产契约见 docs/release-assets.md。
 on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
-    inputs:
-      version:
-        description: "发布版本号(如 v0.1.0),留空则自动生成"
-        required: false
-        default: ""
 
 env:
   CARGO_TERM_COLOR: always
+  BIN: 1panel-agent-cli
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  guard:
+    name: Guard tag == Cargo.toml version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: v
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::tag $TAG 不是 vX.Y.Z 形式的 semver"
+            exit 1
+          fi
+          CARGO_VERSION=$(sed -n 's/^version *= *"\(.*\)"/\1/p' cli/Cargo.toml | head -n1)
+          if [ "$VERSION" != "$CARGO_VERSION" ]; then
+            echo "::error::tag $TAG 与 cli/Cargo.toml 的 version=$CARGO_VERSION 不一致——先改 Cargo.toml 再打 tag"
+            exit 1
+          fi
+          PRE=false
+          [[ "$VERSION" == *-* ]] && PRE=true
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
+          echo "版本 $VERSION(prerelease=$PRE)"
+
   build:
-    name: Build ${{ matrix.arch }}
+    name: Build ${{ matrix.target }}
+    needs: guard
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
-            arch: linux-x86_64
-            target: x86_64-unknown-linux-gnu
-            bin: 1panel-agent-cli
-            artifact: 1panel-agent-skill
+            target: x86_64-unknown-linux-musl
+            exe: ""
           - os: ubuntu-24.04-arm
-            arch: linux-aarch64
-            target: aarch64-unknown-linux-gnu
-            bin: 1panel-agent-cli
-            artifact: 1panel-agent-skill-aarch64
+            target: aarch64-unknown-linux-musl
+            exe: ""
           - os: ubuntu-latest
-            arch: windows-x86_64
             target: x86_64-pc-windows-gnu
-            bin: 1panel-agent-cli.exe
-            artifact: 1panel-agent-skill-windows
+            exe: .exe
           - os: macos-latest
-            arch: macos-aarch64
             target: aarch64-apple-darwin
-            bin: 1panel-agent-cli
-            artifact: 1panel-agent-skill-macos
+            exe: ""
           - os: macos-latest
-            arch: macos-x86_64
             target: x86_64-apple-darwin
-            bin: 1panel-agent-cli
-            artifact: 1panel-agent-skill-macos-intel
+            exe: ""
     runs-on: ${{ matrix.os }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+
+      - name: Install musl toolchain
+        if: endsWith(matrix.target, '-linux-musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
 
       - name: Install Windows cross-compile toolchain (mingw-w64)
         if: matrix.target == 'x86_64-pc-windows-gnu'
@@ -73,117 +93,170 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ matrix.target }}-cargo-
 
-      - name: Build 1panel-agent-cli (release)
+      - name: Build (release)
         working-directory: cli
-        run: cargo build --release --locked --target ${{ matrix.target }}
-
-      - name: Assemble 1panel-agent-skill.zip
+        shell: bash
         run: |
-          set -euxo pipefail
-          STAGE="1panel-agent-skill"
-          rm -rf "$STAGE" "${{ matrix.artifact }}.zip"
-          mkdir -p "$STAGE/bin" "$STAGE/references"
-          cp SKILL.md commands.md README.md .env.example "$STAGE/"
-          cp cli/target/${{ matrix.target }}/release/${{ matrix.bin }} "$STAGE/bin/${{ matrix.bin }}"
-          cp .env.example "$STAGE/bin/.env.example"
-          cp references/compatibility-dev-v2.md references/api-dev-v2.json "$STAGE/references/"
-          chmod +x "$STAGE/bin/${{ matrix.bin }}"
-          python3 - <<'PYEOF'
-          import os, zipfile
-          src, out = "1panel-agent-skill", "${{ matrix.artifact }}.zip"
-          with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-              for root, _, files in os.walk(src):
-                  for f in files:
-                      p = os.path.join(root, f)
-                      z.write(p, p)
-          # 自检: zip 必须包含 SKILL.md / .env.example(bin 与根目录各一份)/ 二进制
-          with zipfile.ZipFile(out) as z:
-              names = set(z.namelist())
-              required = {
-                  "1panel-agent-skill/SKILL.md",
-                  "1panel-agent-skill/.env.example",
-                  "1panel-agent-skill/bin/.env.example",
-                  "1panel-agent-skill/bin/${{ matrix.bin }}",
-                  "1panel-agent-skill/references/compatibility-dev-v2.md",
-                  "1panel-agent-skill/references/api-dev-v2.json",
-              }
-              missing = required - names
-              if missing:
-                  raise SystemExit(f"zip 缺少必需文件: {sorted(missing)}")
-              for n in sorted(names):
-                  print("  ", n)
-          print(f"created {out} (自检通过)")
-          PYEOF
+          set -euo pipefail
+          if [[ "${{ matrix.target }}" == *-linux-musl ]]; then
+            # ring 的 C 部分用 musl-gcc 编,保证整个产物静态链接(cc crate 读 CC_<target 下划线形式>)
+            T="${{ matrix.target }}"
+            export "CC_${T//-/_}=musl-gcc"
+          fi
+          cargo build --release --locked --target ${{ matrix.target }}
 
-      - name: Upload artifact
+      - name: Check binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          f="cli/target/${{ matrix.target }}/release/$BIN${{ matrix.exe }}"
+          ls -l "$f"
+          file "$f" || true
+          if [[ "${{ matrix.target }}" == *-linux-musl ]]; then
+            # 必须是静态可执行文件,否则 glibc/Alpine 宿主之间不通用
+            if ldd "$f" 2>&1 | grep -q '=>'; then
+              echo "::error::$f 带动态依赖,不是静态链接"
+              ldd "$f" || true
+              exit 1
+            fi
+          fi
+          case "${{ matrix.target }}" in
+            # 交叉编译的目标本机跑不了(macos-latest 是 arm64,不保证有 Rosetta)
+            x86_64-pc-windows-gnu | x86_64-apple-darwin) ;;
+            *) "$f" --version ;;
+          esac
+
+      - name: Upload binary
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}.zip
+          name: bin-${{ matrix.target }}
+          path: cli/target/${{ matrix.target }}/release/${{ env.BIN }}${{ matrix.exe }}
           if-no-files-found: error
 
   release:
-    name: Publish release
-    needs: build
+    name: Publish GitHub Release
+    needs: [guard, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - name: Download artifacts
+      - uses: actions/checkout@v7
+
+      - name: Download binaries
         uses: actions/download-artifact@v8
         with:
-          path: dist
-          merge-multiple: true
+          pattern: bin-*
+          path: bin
 
-      - name: Determine release tag
-        id: tag
+      - name: Package tarballs + SHA256SUMS
         run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            TAG="${{ github.event.inputs.version }}"
-          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            TAG="${GITHUB_REF#refs/tags/}"
-          else
-            TAG="v$(date +%Y%m%d%H%M%S)"
-          fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          mkdir -p dist
+          for d in bin/bin-*; do
+            target="${d#bin/bin-}"
+            exe=""
+            [[ "$target" == *windows* ]] && exe=".exe"
+            chmod 755 "$d/$BIN$exe"
+            # 扁平布局:归档根就是可执行文件
+            tar -czf "dist/$BIN-$target.tar.gz" -C "$d" "$BIN$exe"
+          done
+          cp install.sh dist/install.sh
+          (cd dist && sha256sum *.tar.gz install.sh > SHA256SUMS)
+          cat dist/SHA256SUMS
+          test "$(ls dist/*.tar.gz | wc -l)" -eq 5
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.tag.outputs.tag }}
-          name: "1panel-agent-cli ${{ steps.tag.outputs.tag }}"
-          body: |
-            ## 1panel-agent-cli Skill Release
-
-            - `1panel-agent-skill.zip` — Linux x86_64
-            - `1panel-agent-skill-aarch64.zip` — Linux aarch64
-            - `1panel-agent-skill-windows.zip` — Windows x86_64
-            - `1panel-agent-skill-macos.zip` — macOS Apple Silicon (aarch64)
-            - `1panel-agent-skill-macos-intel.zip` — macOS Intel (x86_64)
-
-            解压后目录结构:
-            ```
-            1panel-agent-skill/
-            ├── SKILL.md       # skill 主体
-            ├── commands.md    # 命令速查表
-            ├── README.md
-            ├── .env.example   # 配置模板(复制为 .env 并填写)
-            ├── references/   # dev-v2 兼容性报告与源码 API 清单
-            └── bin/
-                └── 1panel-agent-cli # 可执行文件(Windows 为 1panel-agent-cli.exe)
-            ```
-
-            本版验证基线:1Panel dev-v2(统一防火墙 API + Docker 端口守护);兼容 v2.2.5 旧防火墙接口。
-
-            首次使用(推荐 API Key,无需账号密码):
-            ```
-            1panel-agent-cli skill install                    # 装到 ~/.agents/skills 与 ~/.claude/skills
-            # 在 .env 或环境变量中设置 PANEL_URL + PANEL_API_KEY(可选 PANEL_KEY_ID)
-            1panel-agent-cli doctor
-            1panel-agent-cli container updates                # 谁有新版本
-            ```
-
-            本版要点:API Key 无状态凭据(key 为主、会话并存)、容器 force 升级与任务跟踪、
-            skill 自带安装;移除了 `exec`(不再提供在面板本机执行任意命令的能力)。
-          files: dist/*.zip
-          draft: false
-          prerelease: false
+          tag_name: ${{ github.ref_name }}
+          name: "1panel-agent-cli ${{ github.ref_name }}"
+          prerelease: ${{ needs.guard.outputs.prerelease == 'true' }}
+          make_latest: ${{ needs.guard.outputs.prerelease != 'true' }}
           generate_release_notes: true
+          body: |
+            ## 安装
+
+            ```sh
+            # Linux / macOS
+            curl -fsSL https://github.com/lyzz0612/1panel-agent-cli/releases/latest/download/install.sh | sh
+
+            # mise(任意平台)
+            mise use -g github:lyzz0612/1panel-agent-cli
+
+            # npm(任意平台,含 Windows)
+            npm i -g @lyzz0612/1panel-agent-cli
+            ```
+
+            装好后:`1panel-agent-cli skill install` 把 skill 装到 agent 目录,`1panel-agent-cli doctor` 自检。
+
+            | 资产 | 平台 |
+            |---|---|
+            | `1panel-agent-cli-x86_64-unknown-linux-musl.tar.gz` | Linux x86_64(静态,任意发行版) |
+            | `1panel-agent-cli-aarch64-unknown-linux-musl.tar.gz` | Linux aarch64(静态,任意发行版) |
+            | `1panel-agent-cli-x86_64-apple-darwin.tar.gz` | macOS Intel |
+            | `1panel-agent-cli-aarch64-apple-darwin.tar.gz` | macOS Apple Silicon |
+            | `1panel-agent-cli-x86_64-pc-windows-gnu.tar.gz` | Windows x86_64 |
+            | `SHA256SUMS` | 以上文件的 sha256 |
+          files: |
+            dist/*.tar.gz
+            dist/install.sh
+            dist/SHA256SUMS
+
+  npm:
+    name: Publish npm packages
+    needs: [guard, build, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # Secret Gate OIDC 换票 + npm provenance
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download binaries
+        uses: actions/download-artifact@v8
+        with:
+          pattern: bin-*
+          path: bin
+
+      - name: Arrange binaries by target
+        run: |
+          set -euo pipefail
+          mkdir -p dist/bin
+          for d in bin/bin-*; do
+            mv "$d" "dist/bin/${d#bin/bin-}"
+          done
+          ls -R dist/bin
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Build npm packages
+        run: node npm/build.mjs --version "${{ needs.guard.outputs.version }}" --bin-dir dist/bin --out dist/npm
+
+      - name: Fetch npm token from Secret Gate
+        uses: lyzz0612/shared-workflows/fetch-secrets@v1
+        with:
+          group: npm
+
+      - name: Publish (platform packages first, main last)
+        env:
+          NODE_AUTH_TOKEN: ${{ env.NPM_ACCESS_TOKEN }}
+          VERSION: ${{ needs.guard.outputs.version }}
+          PRERELEASE: ${{ needs.guard.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          DIST_TAG=latest
+          [ "$PRERELEASE" = "true" ] && DIST_TAG=next
+          while read -r dir; do
+            [ -n "$dir" ] || continue
+            name=$(node -p "require('./dist/npm/$dir/package.json').name")
+            # 已发布即跳过:同一版本不可重发,这样整条 job 可以安全重跑
+            if [ -n "$(npm view "$name@$VERSION" version 2>/dev/null || true)" ]; then
+              echo "· $name@$VERSION 已存在,跳过"
+              continue
+            fi
+            echo "→ npm publish $name@$VERSION (tag=$DIST_TAG)"
+            (cd "dist/npm/$dir" && npm publish --provenance --access public --tag "$DIST_TAG")
+          done < dist/npm/publish-order.txt

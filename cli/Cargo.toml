@@ -4,6 +4,7 @@ version = "0.6.0"
 edition = "2021"
 description = "Agent-oriented CLI for the 1Panel panel: API Key auth, container force upgrade, task tracking"
 license = "MIT"
+repository = "https://github.com/lyzz0612/1panel-agent-cli"
 
 [[bin]]
 name = "1panel-agent-cli"
