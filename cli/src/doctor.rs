@@ -90,7 +90,7 @@ pub fn doctor(profile: &str) -> Result<()> {
             "API Key 鉴权",
             true,
             &format!(
-                "身份 {name}, key id {}, 本机时间戳 {}",
+                "{name}, key id {}, 本机时间戳 {}",
                 if session.auth.key_id.is_empty() { "(未指定)" } else { &session.auth.key_id },
                 crate::apikey::now_ts()
             ),

@@ -57,23 +57,27 @@ pub fn call_json(
     ))
 }
 
-/// 调 `core/auth/current` 验证凭据,成功返回面板身份名。
+/// 验证 API Key 是否被面板接受,成功返回面板版本描述。
+///
+/// 不用 `core/auth/current`:部分面板版本(如 v2.4.x)该接口只认登录会话,
+/// 有效的 key 也会被判「用户未登录」。`settings/search/base` 对 key 开放。
 pub fn check_current(profile: &str) -> Result<String> {
     let session = resolve(profile)?;
     let client = PanelClient::from_session(&session)?;
-    let data = call_json(&client, "GET", "api/v2/core/auth/current", None, None)?;
-    Ok(data["name"].as_str().unwrap_or("(未知)").to_string())
+    let data = call_json(&client, "POST", "api/v2/core/settings/search/base", None, None)?;
+    Ok(format!(
+        "面板 {} ({})",
+        data["systemVersion"].as_str().unwrap_or("未知"),
+        data["edition"].as_str().unwrap_or("未知")
+    ))
 }
 
 pub fn status(profile: &str) -> Result<()> {
     let session = resolve(profile)?;
     match check_current(profile) {
         Ok(name) => {
-            println!("已连接: {name} 面板: {}", session.panel_url);
+            println!("已连接: {} ({name})", session.panel_url);
             println!("API Key: {}", session.auth.masked());
-            if let Ok((version, edition)) = panel_version(profile) {
-                println!("面板版本: {version} ({edition})");
-            }
         }
         Err(e) => {
             println!("凭据不可用: {e:#}");

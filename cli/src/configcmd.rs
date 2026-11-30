@@ -403,7 +403,7 @@ fn verify(profile: &str) {
     print!("\n连接验证 ... ");
     let _ = io::stdout().flush();
     match crate::commands::check_current(profile) {
-        Ok(name) => println!("通过(身份 {name})"),
+        Ok(name) => println!("通过({name})"),
         Err(e) => {
             println!("未通过");
             println!("  {e:#}");

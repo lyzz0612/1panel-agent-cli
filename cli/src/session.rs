@@ -118,7 +118,8 @@ pub fn load_profile(profile: &str) -> Result<Option<Profile>> {
     }
     let data = fs::read_to_string(&path)
         .with_context(|| format!("读取配置文件失败: {}", path.display()))?;
-    let mut p: Profile = serde_json::from_str(&data)
+    // 记事本 / PowerShell 5 写出的文件可能带 UTF-8 BOM
+    let mut p: Profile = serde_json::from_str(data.trim_start_matches('\u{feff}'))
         .with_context(|| format!("配置文件损坏: {}", path.display()))?;
     p.migrate_legacy();
     Ok(Some(p))

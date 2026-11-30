@@ -160,7 +160,8 @@ pub fn explain_auth_error(code: i64, message: &str) -> Option<String> {
     {
         "签名时间戳超出面板允许窗口。1) 本机时钟是否准确(允许偏差 < 60s);\
          2) 该 key 的「API 密钥有效期」是否过短(0 表示不校验时间戳)"
-    } else if raw == "ErrApiConfigKeyExpired" || hit(&["已过期", "expired"]) {
+    } else if raw == "ErrNotLogin" || hit(&["未登录", "not login"]) {
+        "该接口不接受 API Key 鉴权(面板对部分接口强制要求登录会话),本工具无法调用,请在面板网页上操作"    } else if raw == "ErrApiConfigKeyExpired" || hit(&["已过期", "expired"]) {
         "该 key 已过期,请在面板重新创建或延长有效期"
     } else if raw == "ErrApiConfigStatusInvalid"
         || hit(&["已吊销", "被禁用", "已禁用", "revoked", "disabled"])
@@ -168,8 +169,7 @@ pub fn explain_auth_error(code: i64, message: &str) -> Option<String> {
         "该 key 状态不可用(被禁用/吊销,或所属账号失效),或面板未启用 API 接口"
     } else if raw == "ErrApiConfigKeyInvalid" || hit(&["密钥无效", "key invalid", "签名错误"]) {
         "key 校验未通过:secret 是否完整(不要带空格/换行)、--key-id 是否指向同一把 key"
-    } else if raw == "ErrNotLogin" || hit(&["未登录", "not login"]) {
-        "该接口不接受 API Key 鉴权(面板对部分接口强制要求登录会话),本工具无法调用,请在面板网页上操作"
+
     } else if code == 401 || code == 403 {
         // 兜底:鉴权失败但拿不到具体原因时,给出三分支清单
         "凭据被拒绝。依次排查:1) key 的 IP 白名单是否包含本机出口 IP;\
@@ -246,6 +246,9 @@ mod tests {
         let fallback = explain_auth_error(401, "some unexpected text").unwrap();
         assert!(fallback.contains("IP 白名单"));
         assert!(fallback.contains("时钟"));
+        // 「用户未登录: 当前会话已过期」是会话类错误,不能被当成 key 过期
+        let session = explain_auth_error(401, "用户未登录: 当前会话已过期！").unwrap();
+        assert!(session.contains("不接受 API Key"), "{session}");
         // 非鉴权类错误不该被解释
         assert!(explain_auth_error(500, "数据库连接失败").is_none());
     }
