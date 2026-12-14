@@ -1,7 +1,8 @@
 use anyhow::{anyhow, Result};
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use reqwest::blocking::{Client, RequestBuilder, Response};
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT_LANGUAGE, CONTENT_TYPE};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT, ACCEPT_LANGUAGE, CONTENT_TYPE};
+use std::io::{BufRead, BufReader, Read};
 use std::time::Duration;
 
 use crate::apikey::ApiKeyAuth;
@@ -154,5 +155,139 @@ impl PanelClient {
             .text("overwrite", overwrite.to_string());
         let req = self.http.post(self.url("api/v2/files/upload"));
         self.finish(req.multipart(form), Some(Duration::from_secs(LONG_TIMEOUT_SECS)))
+    }
+
+    /// 以事件流方式 GET,逐行返回 `data:` 内容(容器日志等)。
+    ///
+    /// 面板对出错的请求仍回 JSON(`{code,message}`),此时直接报错而不是当日志行吐出。
+    pub fn stream_lines(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+        timeout_secs: u64,
+    ) -> Result<Vec<String>> {
+        let rb = self
+            .http
+            .get(self.url(path))
+            .query(query)
+            .header(ACCEPT, "text/event-stream");
+        let resp = self.finish(rb, Some(Duration::from_secs(timeout_secs)))?;
+        let status = resp.status();
+        let is_stream = resp
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.contains("text/event-stream") || v.contains("text/plain"));
+
+        // 非流式响应:面板的 JSON 错误体
+        if !is_stream {
+            let text = resp.text().unwrap_or_default();
+            return Err(crate::commands::panel_error(status.as_u16(), &text, path));
+        }
+
+        Ok(parse_event_stream(BufReader::new(resp)))
+    }
+}
+
+/// 解析事件流:`data: xxx` 取冒号后内容(去掉一个前导空格),空行与注释行跳过;
+/// 没有 `data:` 前缀的非空行按原样当作一行(兼容纯文本流)。
+pub fn parse_event_stream<R: Read>(reader: BufReader<R>) -> Vec<String> {
+    let mut lines = Vec::new();
+    for raw in reader.split(b'\n') {
+        let Ok(raw) = raw else {
+            break;
+        };
+        let line = String::from_utf8_lossy(&raw);
+        let line = line.trim_end_matches('\r');
+
+        // SSE 事件之间的空行、以冒号开头的注释
+        if line.is_empty() || line.starts_with(':') {
+            continue;
+        }
+
+        if let Some(rest) = line.strip_prefix("data:") {
+            lines.push(rest.strip_prefix(' ').unwrap_or(rest).to_string());
+        } else if !line.starts_with("event:") && !line.starts_with("id:") && !line.starts_with("retry:") {
+            lines.push(line.to_string());
+        }
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(s: &str) -> Vec<String> {
+        parse_event_stream(BufReader::new(s.as_bytes()))
+    }
+
+    #[test]
+    fn parses_sse_frames() {
+        assert_eq!(parse("data: a\n\ndata: b\n\n"), vec!["a", "b"]);
+        // 日志行本身的缩进要保留(只去掉 data: 后的一个空格)
+        assert_eq!(parse("data:     at foo\r\n\r\n"), vec!["    at foo"]);
+        assert_eq!(parse("data:x\n"), vec!["x"]);
+        assert_eq!(parse(": keepalive\nevent: msg\ndata: y\n\n"), vec!["y"]);
+    }
+
+    #[test]
+    fn accepts_plain_text_stream() {
+        assert_eq!(parse("line1\nline2\n"), vec!["line1", "line2"]);
+        assert!(parse("").is_empty());
+    }
+
+    /// 本地假端点:回一段固定响应;`hold` 为真时发完不关连接。
+    fn fake_server(content_type: &'static str, body: &'static str, hold: bool) -> String {
+        use std::io::Write;
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = std::io::Read::read(&mut sock, &mut buf);
+            let head = if hold {
+                format!("HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nTransfer-Encoding: chunked\r\n\r\n")
+            } else {
+                format!("HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())
+            };
+            sock.write_all(head.as_bytes()).unwrap();
+            if hold {
+                // 只发一个分块,不发结束块,模拟不会自行结束的流
+                write!(sock, "{:x}\r\n{body}\r\n", body.len()).unwrap();
+                sock.flush().unwrap();
+                std::thread::sleep(Duration::from_secs(10));
+            } else {
+                sock.write_all(body.as_bytes()).unwrap();
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[test]
+    fn stream_lines_reads_sse_endpoint() {
+        let base = fake_server("text/event-stream", "data: a\n\ndata: b\n\n", false);
+        let client = PanelClient::anonymous(&base, false, "", "").unwrap();
+        let lines = client.stream_lines("api/v2/x", &[], 5).unwrap();
+        assert_eq!(lines, vec!["a", "b"]);
+    }
+
+    #[test]
+    fn stream_lines_reports_json_error_body() {
+        let base = fake_server("application/json", r#"{"code":500,"message":"boom"}"#, false);
+        let client = PanelClient::anonymous(&base, false, "", "").unwrap();
+        let err = client.stream_lines("api/v2/x", &[], 5).unwrap_err().to_string();
+        assert!(err.contains("boom"), "{err}");
+    }
+
+    #[test]
+    fn stream_lines_stops_on_idle_stream() {
+        let base = fake_server("text/event-stream", "data: only\n\n", true);
+        let client = PanelClient::anonymous(&base, false, "", "").unwrap();
+        let started = std::time::Instant::now();
+        let lines = client.stream_lines("api/v2/x", &[], 2).unwrap();
+        assert_eq!(lines, vec!["only"]);
+        assert!(started.elapsed() < Duration::from_secs(8), "{:?}", started.elapsed());
     }
 }

@@ -57,6 +57,19 @@ echo "<secret>" | 1panel-agent-cli init --url https://panel.example.com:41394 --
 
 `doctor` 会把鉴权错误码翻成可照做的提示,例如 IP 白名单不命中、时间戳超窗、该接口不接受 key。
 
+**排查类请求先观测,再操作。** 用户问「服务器怎么了 / 为什么慢 / 容器起不来 / 谁改了什么」时,按这个顺序取证,不要先拼 `api` 请求,也不要一上来就重启或升级:
+
+```sh
+1panel-agent-cli dashboard                              # 1) 现在:负载、内存、磁盘、高占用进程
+1panel-agent-cli dashboard history --range 6h --param load   # 2) 从什么时候开始
+1panel-agent-cli container status                       # 3) Docker 本身是否正常
+1panel-agent-cli container logs <name> -n 100 --since 30m    # 4) 出问题的容器在说什么
+1panel-agent-cli logs operation --status failed         # 5) 谁动过面板(含 API Key 调用)
+1panel-agent-cli cronjob list                           # 6) 定时任务是否在折腾
+```
+
+这组命令都支持 `--json`:stdout 只有一份 JSON(列表为 `{"items":[...],"total":N}`),提示走 stderr,需要解析时用它。读网站或面板日志用 `logs tail system:<日期>` / `logs tail website:<域名>/access.log`,不需要知道绝对路径。
+
 **优先用专用命令,其次 `api`。** 专用命令有参数校验与结果判定;`api` 是受控兜底:
 
 ```sh
@@ -113,6 +126,18 @@ tag 本身要变(latest → 1.2.3)      → 只升容器不改 yaml,下次 compo
 1panel-agent-cli container list
 1panel-agent-cli container updates
 1panel-agent-cli container upgrade <name> --wait
+1panel-agent-cli container status
+1panel-agent-cli container logs <name> -n 200 --since 10m
+
+# 观测(只读,均支持 --json)
+1panel-agent-cli dashboard
+1panel-agent-cli dashboard history --range 1h --param cpu
+1panel-agent-cli logs operation --status failed
+1panel-agent-cli logs login
+1panel-agent-cli logs tail system:2026-12-14 -n 100
+1panel-agent-cli logs tail website:example.com/error.log
+1panel-agent-cli cronjob list
+1panel-agent-cli cronjob records <id> --log
 
 # 任务
 1panel-agent-cli task wait <id>

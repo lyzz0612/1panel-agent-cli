@@ -10,10 +10,14 @@ mod commands;
 mod config;
 mod configcmd;
 mod container;
+mod cronjob;
+mod dashboard;
 mod db;
 mod doctor;
 mod firewall;
 mod keycmd;
+mod logs;
+mod output;
 mod redis;
 mod session;
 mod skillcmd;
@@ -128,6 +132,30 @@ enum Commands {
         #[command(subcommand)]
         action: ContainerAction,
     },
+    /// 主机与面板概览:系统、负载、内存、磁盘、高占用进程(只读)
+    Dashboard {
+        #[command(subcommand)]
+        action: Option<DashboardAction>,
+        /// IO 维度(磁盘名,默认 all)
+        #[arg(long, default_value = "all")]
+        io: String,
+        /// 网络维度(网卡名,默认 all)
+        #[arg(long, default_value = "all")]
+        net: String,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 面板审计日志与按类别读日志行(只读)
+    Logs {
+        #[command(subcommand)]
+        action: LogsAction,
+    },
+    /// 计划任务列表与执行记录(只读)
+    Cronjob {
+        #[command(subcommand)]
+        action: CronjobAction,
+    },
     /// 面板长任务:等待到终态或列出任务
     Task {
         #[command(subcommand)]
@@ -137,6 +165,135 @@ enum Commands {
     Skill {
         #[command(subcommand)]
         action: SkillAction,
+    },
+}
+
+/// 列表类观测命令共用的分页参数
+#[derive(clap::Args)]
+struct PageArgs {
+    /// 页码
+    #[arg(long, default_value_t = 1)]
+    page: i64,
+    /// 每页条数
+    #[arg(long, default_value_t = 50)]
+    page_size: i64,
+    /// 自动翻页取全部(最多 100 页)
+    #[arg(long)]
+    all: bool,
+}
+
+impl PageArgs {
+    fn opts(&self) -> logs::PageOptions {
+        logs::PageOptions {
+            page: self.page,
+            page_size: self.page_size,
+            all: self.all,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+enum DashboardAction {
+    /// 历史监控序列
+    History {
+        /// 时间范围:相对时长(1h / 24h)或 `开始/结束`(RFC3339 或相对时长)
+        #[arg(long, default_value = "1h")]
+        range: String,
+        /// all / cpu / memory / load / io / network
+        #[arg(long, default_value = "all")]
+        param: String,
+        /// IO 维度(磁盘名,默认 all)
+        #[arg(long, default_value = "all")]
+        io: String,
+        /// 网络维度(网卡名,默认 all)
+        #[arg(long, default_value = "all")]
+        net: String,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum LogsAction {
+    /// 面板操作日志(含 API Key 调用)
+    Operation {
+        /// 按状态过滤: success / failed
+        #[arg(long, default_value = "")]
+        status: String,
+        /// 按模块过滤(如 files / containers / websites)
+        #[arg(long, default_value = "")]
+        source: String,
+        #[command(flatten)]
+        page: PageArgs,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 面板登录日志
+    Login {
+        /// 按状态过滤: success / failed
+        #[arg(long, default_value = "")]
+        status: String,
+        /// 按来源 IP 过滤
+        #[arg(long, default_value = "")]
+        ip: String,
+        #[command(flatten)]
+        page: PageArgs,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 读日志尾部:system:<YYYY-MM-DD> 或 website:<域名>/<access.log|error.log>
+    Tail {
+        /// 日志目标
+        target: String,
+        /// 行数
+        #[arg(long, short = 'n', default_value_t = 200)]
+        lines: i64,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum CronjobAction {
+    /// 列出计划任务
+    List {
+        /// 按名称过滤
+        #[arg(long, default_value = "")]
+        info: String,
+        /// 排序字段: createdAt / name / status
+        #[arg(long, default_value = "createdAt")]
+        order_by: String,
+        /// 排序方向: descending / ascending
+        #[arg(long, default_value = "descending")]
+        order: String,
+        #[command(flatten)]
+        page: PageArgs,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 计划任务的执行记录
+    Records {
+        /// 计划任务 ID(见 cronjob list)
+        id: i64,
+        /// 按状态过滤(Success / Failed / Waiting)
+        #[arg(long, default_value = "")]
+        status: String,
+        /// 时间范围:相对时长(7d)或 `开始/结束`
+        #[arg(long, default_value = "7d")]
+        range: String,
+        /// 附带最近一条记录的执行日志
+        #[arg(long)]
+        log: bool,
+        #[command(flatten)]
+        page: PageArgs,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -227,6 +384,29 @@ enum ContainerAction {
     Updates,
     /// 触发面板的镜像更新检测(异步)
     Check,
+    /// Docker 服务状态、容器数量统计与资源上限
+    Status {
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 读取容器日志
+    Logs {
+        /// 容器名
+        name: String,
+        /// 取最近多少行
+        #[arg(long, short = 'n', default_value_t = 200)]
+        tail: u32,
+        /// 起点:相对时长(10m / 1h)或 RFC3339
+        #[arg(long)]
+        since: Option<String>,
+        /// 每行带时间戳
+        #[arg(long, short = 't')]
+        timestamps: bool,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// force 升级容器(与面板 UI 的「实例升级」一致)
     Upgrade {
         /// 容器名(可多个;同一镜像的会合并成一次提交)
@@ -1337,6 +1517,22 @@ fn main() -> Result<()> {
             }
             ContainerAction::Updates => container::list(&cli.profile, "", true)?,
             ContainerAction::Check => container::check(&cli.profile)?,
+            ContainerAction::Status { json } => container::status(&cli.profile, json)?,
+            ContainerAction::Logs {
+                name,
+                tail,
+                since,
+                timestamps,
+                json,
+            } => {
+                let opts = container::LogsOptions {
+                    tail,
+                    since,
+                    timestamps,
+                    json,
+                };
+                container::logs(&cli.profile, &name, &opts)?;
+            }
             ContainerAction::Upgrade {
                 names,
                 image,
@@ -1354,6 +1550,84 @@ fn main() -> Result<()> {
                     dry_run,
                 };
                 container::upgrade(&cli.profile, &opts)?;
+            }
+        },
+        Commands::Dashboard {
+            action,
+            io,
+            net,
+            json,
+        } => match action {
+            None => dashboard::show(&cli.profile, &io, &net, json)?,
+            Some(DashboardAction::History {
+                range,
+                param,
+                io,
+                net,
+                json,
+            }) => {
+                let opts = dashboard::HistoryOptions {
+                    range,
+                    param,
+                    io,
+                    net,
+                    json,
+                };
+                dashboard::history(&cli.profile, &opts)?;
+            }
+        },
+        Commands::Logs { action } => match action {
+            LogsAction::Operation {
+                status,
+                source,
+                page,
+                json,
+            } => logs::operation(&cli.profile, &status, &source, &page.opts(), json)?,
+            LogsAction::Login {
+                status,
+                ip,
+                page,
+                json,
+            } => logs::login(&cli.profile, &status, &ip, &page.opts(), json)?,
+            LogsAction::Tail {
+                target,
+                lines,
+                json,
+            } => logs::tail(&cli.profile, &target, lines, json)?,
+        },
+        Commands::Cronjob { action } => match action {
+            CronjobAction::List {
+                info,
+                order_by,
+                order,
+                page,
+                json,
+            } => {
+                let opts = cronjob::ListOptions {
+                    info,
+                    order_by,
+                    order,
+                    page: page.opts(),
+                    json,
+                };
+                cronjob::list(&cli.profile, &opts)?;
+            }
+            CronjobAction::Records {
+                id,
+                status,
+                range,
+                log,
+                page,
+                json,
+            } => {
+                let opts = cronjob::RecordsOptions {
+                    status,
+                    range,
+                    with_log: log,
+                    page: page.opts(),
+                    json,
+                };
+                cronjob::records(&cli.profile, id, &opts)?;
             }
         },
         Commands::Task { action } => match action {

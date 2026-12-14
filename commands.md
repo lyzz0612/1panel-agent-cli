@@ -60,7 +60,11 @@ hmac-sha256  : HMAC-SHA256(secret, "1panel:" + timestamp)
 | `container list [--name X] [--updates-only]` | 列出容器,含面板检测到的更新信息 |
 | `container updates` | 只列出有新版本的容器 |
 | `container check` | 触发面板的镜像更新检测(异步) |
+| `container status [--json]` | Docker 服务状态、容器数量(运行/退出/重启中…)与可分配的 CPU/内存上限 |
+| `container logs <NAME> [-n 200] [--since 10m] [-t] [--json]` | 读容器日志:`-n` 取最近行数,`--since` 接受相对时长或 RFC3339,`-t` 每行带时间戳 |
 | `container upgrade <NAME...> [--image IMG] [--no-force-pull] [--wait] [--timeout 600] [--dry-run]` | force 升级容器 |
+
+`container logs` 不跟随(无 `--follow`);容器不存在时以非 0 退出并给出 Docker 原文。
 
 `upgrade` 与面板 UI「容器 → 升级」语义一致:按目标镜像分组,每组以本地生成的 `taskID` 提交 `/containers/upgrade {names, image, forcePull}`,再按 taskID 轮询 `/logs/tasks/search`。
 
@@ -98,6 +102,54 @@ tag 本身要变(latest → 1.2.3)      → 只改容器不改 yaml,下次 compo
 | `task list [--status S] [--type T] [--page N] [--page-size N]` | 列出任务 |
 
 面板写操作多为异步任务,接口返回的是「已提交」。`task wait` 把这一步变成可判定的成功/失败,适合脚本与 agent 消费。
+
+## 观测命令(只读)
+
+排查「服务器怎么了」时先用这一组,不要先拼 `api` 请求。全部只读,都支持 `--json`。
+
+**`--json` 约定**:stdout 只有一份 JSON 文档,提示与告警一律 stderr;列表类为 `{"items": [...], "total": N}`;密码/密钥/token/私钥字段默认脱敏。`--json` 只加在下表的命令上,其他命令传它会报参数错误(退出码 2),不会被静默忽略。
+
+**分页**:列表类默认 `--page 1 --page-size 50`;`--all` 自动翻页取全部,最多 100 页,超出时 stderr 提示剩余条数。
+
+**时间格式**:相对时长 `30s` / `10m` / `1h` / `7d`,或 RFC3339(`2026-12-14T08:00:00+08:00`);范围写成 `开始/结束`,两端各用上述任一格式。
+
+### dashboard — 主机与面板概览
+
+| 命令 | 说明 |
+|---|---|
+| `dashboard [--io all] [--net all] [--json]` | 系统与内核、CPU/负载/内存/Swap、各磁盘用量,以及 CPU 与内存占用最高的前 3 个进程。四个数据源独立获取,单个失败只把该段标为不可用 |
+| `dashboard history [--range 1h] [--param all] [--io all] [--net all] [--json]` | 监控历史序列。`--param` 取 `all` / `cpu` / `memory` / `load` / `io` / `network`;采样间隔由面板「监控」设置决定(默认 5 分钟) |
+
+### logs — 面板审计日志与日志行
+
+| 命令 | 说明 |
+|---|---|
+| `logs operation [--status success\|failed] [--source files] [分页] [--json]` | 面板操作日志。来源列中 `key:<名称>` 表示该操作由 API Key 发起;失败项附面板原因 |
+| `logs login [--status success\|failed] [--ip X] [分页] [--json]` | 面板登录日志:时间、用户、IP、归属地、客户端 |
+| `logs tail <目标> [-n 200] [--json]` | 读日志尾部。目标为 `system:<YYYY-MM-DD>`(面板系统日志)或 `website:<域名>/<access.log\|error.log>`(网站日志) |
+
+`logs tail` 不需要知道日志的绝对路径。日期不存在时会列出可用日期,域名不存在时会列出可用网站。
+
+### cronjob — 计划任务
+
+| 命令 | 说明 |
+|---|---|
+| `cronjob list [--info X] [--order-by createdAt\|name\|status] [--order descending\|ascending] [分页] [--json]` | 计划任务列表:ID、名称、类型、状态、周期、上次执行 |
+| `cronjob records <ID> [--range 7d] [--status S] [--log] [分页] [--json]` | 执行记录;`--log` 附带最近一条记录的执行日志 |
+
+本组只读,不提供「立即执行一次计划任务」。
+
+示例:
+
+```sh
+1panel-agent-cli dashboard                                  # 现在怎么样
+1panel-agent-cli dashboard history --range 6h --param load  # 从什么时候开始不对
+1panel-agent-cli container status                           # Docker 本身是否正常
+1panel-agent-cli container logs app -n 100 --since 30m      # 容器最近在说什么
+1panel-agent-cli logs operation --status failed             # 谁、在什么时候、动了面板什么
+1panel-agent-cli logs tail website:example.com/error.log -n 50
+1panel-agent-cli cronjob records 3 --log                    # 定时任务跑成什么样
+```
 
 ## skill — 安装到 agent
 

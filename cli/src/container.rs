@@ -16,7 +16,8 @@ use std::fs::OpenOptions;
 use std::io::Write;
 
 use crate::client::{PanelClient, LONG_TIMEOUT_SECS};
-use crate::commands::{call_json, page_body, uuid4};
+use crate::commands::{call_json, page_body, request, uuid4};
+use crate::output::{emit_json, human_bytes};
 use crate::session::resolve;
 use crate::task;
 
@@ -327,6 +328,110 @@ fn record_history(plan: &Plan, task_id: &str, force_pull: bool) {
     }
 }
 
+// ===================== 观测:状态与日志 =====================
+
+/// Docker 服务状态 + 容器数量统计 + 可分配资源上限。
+pub fn status(profile: &str, json_out: bool) -> Result<()> {
+    let session = resolve(profile)?;
+    let client = PanelClient::from_session(&session)?;
+    let docker = request(&client, "GET", "api/v2/containers/docker/status", None)?;
+    let counts = request(&client, "GET", "api/v2/containers/status", None)?;
+    let limit = request(&client, "GET", "api/v2/containers/limit", None)?;
+
+    if json_out {
+        return emit_json(&json!({ "docker": docker, "counts": counts, "limit": limit }));
+    }
+
+    let state = match (docker["isExist"].as_bool(), docker["isActive"].as_bool()) {
+        (Some(false), _) => "未安装",
+        (_, Some(true)) => "运行中",
+        (_, Some(false)) => "已停止",
+        _ => "未知",
+    };
+    let n = |k: &str| counts[k].as_i64().unwrap_or(0);
+    println!("Docker    {state}");
+    println!(
+        "容器      共 {}:运行 {} / 退出 {} / 重启中 {} / 暂停 {} / 已创建 {} / dead {}",
+        n("containerCount"),
+        n("running"),
+        n("exited"),
+        n("restarting"),
+        n("paused"),
+        n("created"),
+        n("dead")
+    );
+    println!(
+        "其他      编排 {} / 镜像 {} / 网络 {} / 卷 {} / 仓库 {}",
+        n("composeCount"),
+        n("imageCount"),
+        n("networkCount"),
+        n("volumeCount"),
+        n("repoCount")
+    );
+    println!(
+        "资源上限  CPU {} 核 / 内存 {}",
+        limit["cpu"].as_i64().unwrap_or(0),
+        human_bytes(limit["memory"].as_f64().unwrap_or(0.0))
+    );
+    if state != "运行中" {
+        println!("\n提示: Docker 不在运行,容器问题先排查 Docker 服务本身。");
+    }
+    Ok(())
+}
+
+pub struct LogsOptions {
+    pub tail: u32,
+    pub since: Option<String>,
+    pub timestamps: bool,
+    pub json: bool,
+}
+
+/// 面板日志接口对不存在的容器也回 200,只在流里给一行 Docker 报错。
+fn daemon_error(lines: &[String]) -> Option<&str> {
+    let first = lines.first()?;
+    let is_err = lines.len() == 1 && first.starts_with("Error response from daemon:");
+    is_err.then_some(first.as_str())
+}
+
+pub fn logs(profile: &str, name: &str, opts: &LogsOptions) -> Result<()> {
+    let session = resolve(profile)?;
+    let client = PanelClient::from_session(&session)?;
+    let mut query = vec![
+        ("container", name.to_string()),
+        ("tail", opts.tail.to_string()),
+        ("follow", "false".to_string()),
+        ("timestamp", opts.timestamps.to_string()),
+    ];
+    if let Some(since) = &opts.since {
+        query.push(("since", crate::output::parse_instant(since, crate::output::now_unix())?));
+    }
+
+    let lines = client.stream_lines("api/v2/containers/search/log", &query, 60)?;
+    if let Some(err) = daemon_error(&lines) {
+        let hint = if err.contains("No such container") {
+            format!("未找到容器 {name}。可用 `1panel-agent-cli container list` 查看现有容器")
+        } else {
+            format!("读取容器 {name} 的日志失败")
+        };
+        return Err(anyhow!("{hint}\n{err}"));
+    }
+
+    if opts.json {
+        let total = lines.len() as i64;
+        let mut doc = crate::output::list_doc(lines.into_iter().map(Value::String).collect(), total);
+        doc["container"] = json!(name);
+        return emit_json(&doc);
+    }
+
+    if lines.is_empty() {
+        eprintln!("(没有日志{})", if opts.since.is_some() { ",可放宽 --since" } else { "" });
+    }
+    for line in &lines {
+        println!("{line}");
+    }
+    Ok(())
+}
+
 fn truncate(s: &str, max: usize) -> String {
     let chars: Vec<char> = s.chars().collect();
     if chars.len() <= max {
@@ -335,5 +440,21 @@ fn truncate(s: &str, max: usize) -> String {
         let mut out: String = chars[..max.saturating_sub(1)].iter().collect();
         out.push('…');
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_missing_container_from_stream() {
+        let missing = vec!["Error response from daemon: No such container: x".to_string()];
+        assert!(daemon_error(&missing).is_some());
+
+        // 正常日志里出现同样的字样不算错误
+        let normal = vec!["a".to_string(), "Error response from daemon: blah".to_string()];
+        assert!(daemon_error(&normal).is_none());
+        assert!(daemon_error(&[]).is_none());
     }
 }

@@ -56,28 +56,38 @@
 
 `client.rs` 新增 `stream_lines(path, query, node) -> impl Iterator<Item=String>`：以 `Accept: text/event-stream` 发起请求，按行读取响应体，剥掉 `data:` 前缀与空行，返回日志行。
 
-- 备选：把整个响应 buffer 后当纯文本切行——面板的日志流不会自行结束，`--tail N` 只是让服务端推 N 行后停，缓冲策略在 `--follow` 未来加入时无法复用。
-- 面板侧行为在 v2.4.2 上需要真机确认（探针只证明了 JSON 通路取不到内容）；若该端点实际返回纯文本流而非 SSE 分帧，解析层需要兼容两种形态（有 `data:` 前缀按 SSE 剥，无前缀按原始行）。
+- 备选：把整个响应 buffer 后当纯文本切行——缓冲策略在 `--follow` 未来加入时无法复用。
+- v2.4.2 真机已确认：`GET containers/search/log?container=<name>&tail=N&follow=false` 返回 `text/event-stream`，每行 `data: <日志行>` 后跟空行，`follow=false` 时服务端写完即关闭连接。容器不存在时也是 200 + 一条 `data: Error response from daemon: No such container: ...`，因此"容器未找到"要按内容识别，不能靠状态码。
+- `since` 接受相对时长（`10m`）与 RFC3339；CLI 侧统一换算成 RFC3339 传入，不依赖面板的解析差异。
+- 解析层仍兼容无 `data:` 前缀的纯文本行，防止其他版本的面板返回非 SSE 分帧。
 
 ### 5. 日志行读取走 `files/read/:type`
 
-`logs tail system:<date>` 与 `logs tail website:<domain>/<file>` 都落到 `POST files/read/:type`，`type` 分别取 `system`、`website`，`name` 为日期或日志文件名，并固定带 `page=1`、`pageSize=200`（该接口强制要求分页字段）。`system` 的可用日期来自 `GET logs/system/files`，日期不存在时把可用日期清单放进错误提示。
+`logs tail system:<date>` 与 `logs tail website:<domain>/<file>` 都落到 `POST files/read/:type`（`type` 在路径里；把 `type` 放进 body 发到 `files/read` 是 404），`name` 为日期或日志文件名；`website` 额外需要网站 `id`，由 `websites/list` 按 `primaryDomain` 解析。
+
+v2.4.2 实测分页语义是"从文件头往后翻"：响应含 `lines`、`total`（总页数）、`totalLines`、`end`。取尾部 N 行的做法：先以 `pageSize=N` 请求第 1 页拿到 `total`，再请求最后一页，不足 N 行时补上倒数第二页。`system` 的可用日期来自 `GET logs/system/files`；日期或网站日志不存在时面板返回 500，CLI 把可用日期 / 可用网站放进错误提示。
 
 ### 6. `cronjob list` 自己补排序默认值
 
-`cronjobs/search` 要求 `OrderBy` 与 `Order` 必填且无服务端默认，因此命令固定补 `orderBy=created_at`、`order=descending`，并允许 `--order-by`/`--order` 覆盖。这一点必须在设计里写明，否则实现时容易照抄其他 search 命令而漏字段。
+`cronjobs/search` 要求 `OrderBy` 与 `Order` 必填且无服务端默认（v2.4.2 源码 `PageCronjob`：`orderBy oneof=name status createdAt`，`order oneof=null ascending descending`），因此命令固定补 `orderBy=createdAt`、`order=descending`，`--order-by`/`--order` 覆盖时按该枚举校验。这一点必须在设计里写明，否则实现时容易照抄其他 search 命令而漏字段。
 
-### 7. 分页与相对时间
+`cronjob records` 走 `cronjobs/search/records`（必填 `page`/`pageSize`，带 `cronjobID`、`startTime`、`endTime`、`status`），记录日志走 `cronjobs/records/log {id}`。
+
+### 7. 历史监控取值
+
+`hosts/monitor/search` 的 `param` 只接受 `all|cpu|memory|load|io|network`（v2.4.2 `MonitorSearch`），返回 `[{param, date[], value[]}]`。`cpu`、`memory`、`load` 三个参数都返回 `param=base` 那一组（字段 `cpu`、`memory`、`cpuLoad1/5/15`、`loadUsage`），`io`、`network` 各自一组。命令按用户选的 `--param` 抽取对应列输出。
+
+### 8. 分页与相对时间
 
 - 列表类默认 `page=1`、`pageSize=50`；日志行默认 `pageSize=200`。
 - `--all` 自动翻页直到取完，人读模式在末尾打印总条数与"已翻 N 页"，JSON 模式只在 stderr 提示。
 - 时间入参统一解析：`10m`/`1h`/`24h` → 相对当前时间；`a/b` 或 RFC3339 → 绝对。解析失败即参数错误（非零退出）。
 
-### 8. 404/403 映射为能力提示
+### 9. 404/403 映射为能力提示
 
 `client.rs` 的响应处理对 404/403 增加一层：命令侧带 context（如"计划任务列表"与请求路径），错误信息输出「该能力在当前面板版本不可用（请求 <path>）」或「当前 API Key 无权访问 <path>」，并保留面板原始 message 作为第二行。
 
-### 9. 脱敏沿用 `redact()`，不额外发明规则
+### 10. 脱敏沿用 `redact()`，不额外发明规则
 
 观测类输出里可能出现的敏感值主要是操作日志中的请求体与路径参数。沿用现有语义：键名命中 `password|apikey|token|secret` 或以私钥块开头时替换。不为此新增配置项。
 

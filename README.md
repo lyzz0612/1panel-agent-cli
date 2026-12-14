@@ -97,7 +97,7 @@
 
 ## 当前状态
 
-版本 **v2.1.0**，已具备日常面板运维的完整命令面（配置、容器、任务、应用商店、数据库、Redis、网站、防火墙、API 兜底、Skill 自装）。
+版本 **v2.1.0**，已具备日常面板运维的完整命令面（配置、容器、任务、观测与日志、计划任务、应用商店、数据库、Redis、网站、防火墙、API 兜底、Skill 自装）。
 
 v0.6.0 是**破坏性改名**版本：工具与仓库名由 `1panel-cli` 改为 `1panel-agent-cli`（仓库早期标题为 `tech-1panel-cli`）。GitHub 上旧仓库名会 301 重定向到新名，克隆地址与 Issues 链接一律以 `1panel-agent-cli` 为准。
 
@@ -214,6 +214,10 @@ echo "$PANEL_KEY" | 1panel-agent-cli init --url https://panel.example.com:41394 
 | 凭据 | `status` / `doctor` | 凭据检查；四项环境检查与可执行修复提示 |
 | 凭据 | `key create/list/revoke` | 面板侧 API Key 管理 |
 | 容器 | `container list/updates/check/upgrade` | 更新检测与 force 升级（语义同面板 UI） |
+| 容器 | `container status/logs` | Docker 状态与资源上限；读容器日志 |
+| 概览 | `dashboard`、`dashboard history` | 系统、负载、内存、磁盘、高占用进程；监控历史 |
+| 日志 | `logs operation/login/tail` | 面板操作与登录日志；按类别读系统/网站日志 |
+| 计划任务 | `cronjob list/records` | 计划任务列表与执行记录（只读） |
 | 任务 | `task wait/list` | 长任务阻塞到终态或查看历史 |
 | 应用商店 | `apps list/install/info/config/password/tags` | 含数据库与 Redis 连接信息 |
 | 数据库 | `db list/create/delete/users/user/passwd` | MySQL / MariaDB 数据库与用户 |
