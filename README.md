@@ -88,7 +88,7 @@
 
 - **语言**：Rust 2021（`clap` 解析、`reqwest` + `rustls` 收发、`serde` / `serde_json`）
 - **凭据**：API Key（现算签名头，无会话），由 `init` / `config` 写入 profile
-- **Skill 分发**：`SKILL.md` 随二进制编译内嵌，`skill install` 装出的版本必然与 CLI 版本一致
+- **Skill 分发**：`SKILL.md` 随二进制编译内嵌，`skill install` 装出的文档与 CLI 版本一致；不复制二进制，只把当前 CLI 路径写进 skill
 - **发布**：推 tag 触发 GitHub Actions，构建 Linux x86_64 / aarch64（musl 静态）、Windows x86_64、macOS（Intel / Apple Silicon），发布到 Releases 与 npm（`@lyzz0612/1panel-agent-cli`），资产契约见 [docs/release-assets.md](docs/release-assets.md)
 
 <p align="right">(<a href="#readme-top">返回顶部</a>)</p>
@@ -180,7 +180,9 @@ cargo build --release --locked
 1panel-agent-cli skill list                           # 查看已安装
 ```
 
-Skill 内容随二进制编译，`skill install` 装出来的版本必然与当前 CLI 版本一致，可反复执行（覆盖写入）。
+Skill 文档随二进制编译，装出来与当前 CLI 版本一致，可反复执行（覆盖写入）。
+
+`skill install` **不复制可执行文件**：它把当前 CLI 的绝对路径写进 `SKILL.md` 开头的「本机 CLI 路径」，agent 直接调用该路径。因此升级 CLI 后 skill 自动用上新版本，skill 目录也只有约 270 KB 文档（旧版本会在 `bin/` 里塞一份十几 MB 的二进制副本，安装时自动清理）。路径失效（切换 Node 版本、重装）时 `skill list` 会提示，重跑 `skill install` 即可；`SKILL.md` 同时约定回退到 `PATH`。
 
 ### 使用
 
@@ -229,7 +231,7 @@ echo "$PANEL_KEY" | 1panel-agent-cli init --url https://panel.example.com:41394 
 | 网站 | `web list/create/config/https/ssl/upload/extract` | nginx 配置读写（保存后自动 reload） |
 | 防火墙 | `firewall ...`、`firewall docker ...` | 新旧接口自动适配 + Docker 端口守护 |
 | API | `api list/describe/get/post/put/delete` | 766 条源码路由目录，响应默认脱敏；请求体可用 `--body-file` |
-| Skill | `skill install/list/uninstall` | 把自带 skill 装到 agent 目录 |
+| Skill | `skill install/list/uninstall` | 把自带 skill 装到 agent 目录（记录 CLI 路径，不复制二进制） |
 
 <p align="right">(<a href="#readme-top">返回顶部</a>)</p>
 

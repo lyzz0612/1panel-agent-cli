@@ -26,9 +26,11 @@ metadata:
 
 按顺序探测可执行文件,使用第一个存在的:
 
-1. `<本 skill 目录>/bin/1panel-agent-cli`(Windows 为 `bin/1panel-agent-cli.exe`)
-2. `<仓库>/cli/target/release/1panel-agent-cli`
+1. 本文件开头记录的「本机 CLI 路径」——安装到 agent 目录时由 `skill install` 写入的绝对路径
+2. `<仓库>/cli/target/release/1panel-agent-cli`(直接从源码目录使用时)
 3. `PATH` 中的 `1panel-agent-cli`
+
+记录路径失效时(切换 Node 版本、重装、迁移)直接回退到 `PATH`;两者都不可用时提示用户运行 `1panel-agent-cli skill install` 重新记录。仓库里的这份说明没有记录路径,以安装后的副本为准。
 
 只用 API Key 鉴权。先看是否已配置:
 

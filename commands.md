@@ -156,7 +156,7 @@ tag 本身要变(latest → 1.2.3)      → 只改容器不改 yaml,下次 compo
 | 命令 | 说明 |
 |---|---|
 | `skill install [--target agents\|claude\|all] [--project]` | 安装(默认用户级,覆盖写入) |
-| `skill list` | 查看已安装位置与版本 |
+| `skill list` | 查看已安装位置、文档版本、记录的本机 CLI 路径及其是否可用 |
 | `skill uninstall [--target agents\|claude\|all]` | 卸载(用户级) |
 
 目标目录:
@@ -166,7 +166,14 @@ tag 本身要变(latest → 1.2.3)      → 只改容器不改 yaml,下次 compo
 项目级   ./.agents/skills/1panel-agent-cli      ./.claude/skills/1panel-agent-cli
 ```
 
-Skill 内容随二进制编译,安装结果与当前 CLI 版本必然一致,可反复执行。
+Skill 文档随二进制编译,安装结果与当前 CLI 版本一致,可反复执行(覆盖写入)。
+
+**不复制可执行文件**。安装时把当前 CLI 的绝对路径写进 `SKILL.md` 开头的「本机 CLI 路径」,agent 直接调用它;因此:
+
+- 升级 CLI 后 skill 立刻用上新版本,不需要重装。
+- skill 目录只有文档与路由清单(约 270 KB),不再有十几 MB 的二进制副本。
+- 切换 Node 版本、重装或迁移导致路径失效时,`skill list` 会提示,重跑 `skill install` 重新记录;`SKILL.md` 也写了回退到 `PATH` 上 `1panel-agent-cli`。
+- 2.1.1 及更早版本复制进 `bin/` 的二进制会在下次 `skill install` 时自动清理。
 
 ## apps — 应用商店
 
