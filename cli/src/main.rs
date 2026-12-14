@@ -14,10 +14,13 @@ mod cronjob;
 mod dashboard;
 mod db;
 mod doctor;
+mod files;
+mod compose;
 mod firewall;
 mod keycmd;
 mod logs;
 mod output;
+mod payload;
 mod redis;
 mod session;
 mod skillcmd;
@@ -155,6 +158,16 @@ enum Commands {
     Cronjob {
         #[command(subcommand)]
         action: CronjobAction,
+    },
+    /// 面板主机文件读写;写操作可经面板文件历史与回收站找回
+    Files {
+        #[command(subcommand)]
+        action: FilesAction,
+    },
+    /// Docker Compose 编排:列表、详情、预检、创建、更新与启停
+    Compose {
+        #[command(subcommand)]
+        action: ComposeAction,
     },
     /// 面板长任务:等待到终态或列出任务
     Task {
@@ -294,6 +307,261 @@ enum CronjobAction {
         /// 输出 JSON
         #[arg(long)]
         json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum FilesAction {
+    /// 列目录
+    Ls {
+        /// 远程目录(绝对路径)
+        path: String,
+        /// 显示隐藏项
+        #[arg(long, short = 'a')]
+        all: bool,
+        /// 长格式:权限、属主、大小、修改时间
+        #[arg(short = 'l')]
+        long: bool,
+        /// 页码
+        #[arg(long, default_value_t = 1)]
+        page: i64,
+        /// 每页条数
+        #[arg(long, default_value_t = 200)]
+        page_size: i64,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 目录树(最多 2 层)
+    Tree {
+        /// 远程目录(绝对路径)
+        path: String,
+        /// 展开层数: 1 或 2
+        #[arg(long, default_value_t = 2)]
+        depth: u8,
+        /// 附带一级子目录大小
+        #[arg(long)]
+        size: bool,
+        /// 显示隐藏项
+        #[arg(long, short = 'a')]
+        all: bool,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 读文本文件(默认只显示开头若干行)
+    Read {
+        /// 远程文件(绝对路径)
+        path: String,
+        /// 行范围,如 10-40 或 100-(到末尾)
+        #[arg(long, conflicts_with = "tail")]
+        lines: Option<String>,
+        /// 只看最后 N 行
+        #[arg(long)]
+        tail: Option<usize>,
+        /// 不指定范围时显示的行数
+        #[arg(long, short = 'n', default_value_t = 200)]
+        head: usize,
+        /// 全文保存到本地文件(按字节原样)
+        #[arg(long, value_name = "LOCAL", conflicts_with_all = ["lines", "tail", "json"])]
+        out: Option<PathBuf>,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 在目录里按内容搜索
+    Grep {
+        /// 要找的内容
+        pattern: String,
+        /// 搜索目录(绝对路径)
+        dir: String,
+        /// 包含子目录
+        #[arg(short = 'r', long)]
+        recursive: bool,
+        /// 忽略大小写
+        #[arg(short = 'i', long)]
+        ignore_case: bool,
+        /// 整词匹配
+        #[arg(short = 'w', long)]
+        word: bool,
+        /// pattern 按正则处理
+        #[arg(short = 'E', long)]
+        regex: bool,
+        /// 只搜这些扩展名(可重复,如 --ext yml --ext conf)
+        #[arg(long = "ext")]
+        extensions: Vec<String>,
+        /// 最多扫描的目录项数(1-2000)
+        #[arg(long, default_value_t = 500, value_parser = clap::value_parser!(i64).range(1..=2000))]
+        max_files: i64,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 下载文件到本地
+    Download {
+        /// 远程文件(绝对路径)
+        path: String,
+        /// 本地文件或目录;省略时存到当前目录
+        local: Option<PathBuf>,
+    },
+    /// 用本地文件内容覆盖远程文件(面板会记文件历史)
+    Write {
+        /// 远程文件(绝对路径)
+        path: String,
+        /// 内容来源:本地文件,或 - 表示 stdin
+        #[arg(long, value_name = "LOCAL|-")]
+        file: String,
+        /// 目标不存在时新建
+        #[arg(long)]
+        create: bool,
+    },
+    /// 上传本地文件到远程目录(保留文件名,适合二进制与大文件)
+    Upload {
+        /// 本地文件
+        local: PathBuf,
+        /// 远程目录(绝对路径)
+        remote_dir: String,
+    },
+    /// 创建目录(含父目录)
+    Mkdir {
+        /// 远程目录(绝对路径)
+        path: String,
+    },
+    /// 移动或改名(目标已存在时拒绝)
+    Mv {
+        /// 源路径
+        src: String,
+        /// 目标路径(完整路径,含新名称)
+        dst: String,
+    },
+    /// 删除(进面板回收站)
+    Rm {
+        /// 一个或多个远程路径
+        #[arg(required = true)]
+        paths: Vec<String>,
+        /// 回收站关闭时仍执行(永久删除)
+        #[arg(long)]
+        force: bool,
+    },
+    /// 文件历史:带路径时列该文件的版本链,否则列最近记录
+    Log {
+        /// 远程文件(绝对路径)
+        path: Option<String>,
+        #[command(flatten)]
+        page: PageArgs,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 查看某条历史记录的内容
+    Show {
+        /// 历史记录 ID(见 files log)
+        id: u64,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 把文件恢复到某条历史记录的内容
+    Restore {
+        /// 历史记录 ID(见 files log)
+        id: u64,
+    },
+}
+
+#[derive(Subcommand)]
+enum ComposeAction {
+    /// 列出编排
+    List {
+        /// 按名称过滤
+        #[arg(long, default_value = "")]
+        name: String,
+        /// 显示环境变量原值(默认脱敏)
+        #[arg(long)]
+        show_secret: bool,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 编排详情:文件、容器、端口、环境变量
+    Info {
+        /// 编排名
+        name: String,
+        /// 显示环境变量原值(默认脱敏)
+        #[arg(long)]
+        show_secret: bool,
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 新建前预检:名称、yaml 语法与重名(不落盘)
+    Test {
+        /// yaml 来源:本地文件,或 - 表示 stdin
+        #[arg(long, value_name = "LOCAL|-")]
+        file: String,
+        /// 编排名;省略时取 yaml 顶层 name:
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// 用本地 yaml 新建编排(异步任务)
+    Create {
+        /// yaml 来源:本地文件,或 - 表示 stdin
+        #[arg(long, value_name = "LOCAL|-")]
+        file: String,
+        /// 编排名;省略时取 yaml 顶层 name:
+        #[arg(long)]
+        name: Option<String>,
+        /// .env 内容来源(本地文件)
+        #[arg(long, value_name = "LOCAL")]
+        env_file: Option<String>,
+        /// 不强制拉取镜像(默认强制拉取)
+        #[arg(long)]
+        no_force_pull: bool,
+        /// 等待任务到终态
+        #[arg(long)]
+        wait: bool,
+        /// --wait 的超时秒数
+        #[arg(long, default_value_t = 600)]
+        timeout: u64,
+    },
+    /// 用本地 yaml 覆盖编排的主文件并重建(异步任务,失败时面板自动写回旧文件)
+    Update {
+        /// 编排名
+        name: String,
+        /// yaml 来源:本地文件,或 - 表示 stdin
+        #[arg(long, value_name = "LOCAL|-")]
+        file: String,
+        /// 同时替换 .env(默认保留原 .env)
+        #[arg(long, value_name = "LOCAL")]
+        env_file: Option<String>,
+        /// 不强制拉取镜像(默认强制拉取,浮动 tag 才能拿到新内容)
+        #[arg(long)]
+        no_force_pull: bool,
+        /// 等待任务到终态
+        #[arg(long)]
+        wait: bool,
+        /// --wait 的超时秒数
+        #[arg(long, default_value_t = 600)]
+        timeout: u64,
+    },
+    /// docker compose up -d
+    Up {
+        /// 编排名
+        name: String,
+    },
+    /// docker compose down
+    Down {
+        /// 编排名
+        name: String,
+    },
+    /// docker compose restart
+    Restart {
+        /// 编排名
+        name: String,
+    },
+    /// docker compose stop
+    Stop {
+        /// 编排名
+        name: String,
     },
 }
 
@@ -480,6 +748,14 @@ enum SkillAction {
     },
 }
 
+fn body_arg<'a>(body: &'a Option<String>, body_file: &'a Option<String>) -> commands::Body<'a> {
+    match (body, body_file) {
+        (_, Some(f)) => commands::Body::File(f),
+        (Some(b), None) => commands::Body::Literal(b),
+        (None, None) => commands::Body::None,
+    }
+}
+
 fn parse_targets(raw: &str) -> Result<Vec<skillcmd::Target>> {
     let mut out = Vec::new();
     for part in raw.split(',') {
@@ -521,16 +797,22 @@ enum ApiAction {
     /// POST 请求
     Post {
         path: String,
-        /// JSON 请求体
-        #[arg(short, long)]
+        /// JSON 请求体(字面值);含引号或较长时改用 --body-file
+        #[arg(short, long, conflicts_with = "body_file")]
         body: Option<String>,
+        /// 从文件读取 JSON 请求体(`-` 表示 stdin),发送前本地校验
+        #[arg(long, value_name = "PATH")]
+        body_file: Option<String>,
     },
     /// PUT 请求
     Put {
         path: String,
-        /// JSON 请求体
-        #[arg(short, long)]
+        /// JSON 请求体(字面值);含引号或较长时改用 --body-file
+        #[arg(short, long, conflicts_with = "body_file")]
         body: Option<String>,
+        /// 从文件读取 JSON 请求体(`-` 表示 stdin),发送前本地校验
+        #[arg(long, value_name = "PATH")]
+        body_file: Option<String>,
     },
     /// DELETE 请求
     Delete { path: String },
@@ -1102,16 +1384,16 @@ fn main() -> Result<()> {
                 catalog::describe(&cli.profile, &method, &path)?
             }
             ApiAction::Get { path } => {
-                commands::api_call(&cli.profile, ApiMethod::Get, &path, None)?
+                commands::api_call(&cli.profile, ApiMethod::Get, &path, commands::Body::None)?
             }
-            ApiAction::Post { path, body } => {
-                commands::api_call(&cli.profile, ApiMethod::Post, &path, body.as_deref())?
+            ApiAction::Post { path, body, body_file } => {
+                commands::api_call(&cli.profile, ApiMethod::Post, &path, body_arg(&body, &body_file))?
             }
-            ApiAction::Put { path, body } => {
-                commands::api_call(&cli.profile, ApiMethod::Put, &path, body.as_deref())?
+            ApiAction::Put { path, body, body_file } => {
+                commands::api_call(&cli.profile, ApiMethod::Put, &path, body_arg(&body, &body_file))?
             }
             ApiAction::Delete { path } => {
-                commands::api_call(&cli.profile, ApiMethod::Delete, &path, None)?
+                commands::api_call(&cli.profile, ApiMethod::Delete, &path, commands::Body::None)?
             }
         },
         Commands::Apps { action } => match action {
@@ -1629,6 +1911,130 @@ fn main() -> Result<()> {
                 };
                 cronjob::records(&cli.profile, id, &opts)?;
             }
+        },
+        Commands::Files { action } => match action {
+            FilesAction::Ls {
+                path,
+                all,
+                long,
+                page,
+                page_size,
+                json,
+            } => {
+                let opts = files::LsOptions {
+                    all,
+                    long,
+                    page,
+                    page_size,
+                    json,
+                };
+                files::ls(&cli.profile, &path, &opts)?;
+            }
+            FilesAction::Tree {
+                path,
+                depth,
+                size,
+                all,
+                json,
+            } => files::tree(&cli.profile, &path, depth, size, all, json)?,
+            FilesAction::Read {
+                path,
+                lines,
+                tail,
+                head,
+                out,
+                json,
+            } => {
+                let opts = files::ReadOptions {
+                    lines,
+                    tail,
+                    head,
+                    out,
+                    json,
+                };
+                files::read(&cli.profile, &path, &opts)?;
+            }
+            FilesAction::Grep {
+                pattern,
+                dir,
+                recursive,
+                ignore_case,
+                word,
+                regex,
+                extensions,
+                max_files,
+                json,
+            } => {
+                let opts = files::GrepOptions {
+                    recursive,
+                    ignore_case,
+                    word,
+                    regex,
+                    extensions,
+                    max_files,
+                    json,
+                };
+                files::grep(&cli.profile, &pattern, &dir, &opts)?;
+            }
+            FilesAction::Download { path, local } => files::download(&cli.profile, &path, local.as_deref())?,
+            FilesAction::Write { path, file, create } => files::write(&cli.profile, &path, &file, create)?,
+            FilesAction::Upload { local, remote_dir } => files::upload(&cli.profile, &local, &remote_dir)?,
+            FilesAction::Mkdir { path } => files::mkdir(&cli.profile, &path)?,
+            FilesAction::Mv { src, dst } => files::mv(&cli.profile, &src, &dst)?,
+            FilesAction::Rm { paths, force } => files::rm(&cli.profile, &paths, force)?,
+            FilesAction::Log { path, page, json } => files::log(&cli.profile, path.as_deref(), &page.opts(), json)?,
+            FilesAction::Show { id, json } => files::show(&cli.profile, id, json)?,
+            FilesAction::Restore { id } => files::restore(&cli.profile, id)?,
+        },
+        Commands::Compose { action } => match action {
+            ComposeAction::List {
+                name,
+                show_secret,
+                json,
+            } => compose::list(&cli.profile, &name, show_secret, json)?,
+            ComposeAction::Info {
+                name,
+                show_secret,
+                json,
+            } => compose::info(&cli.profile, &name, show_secret, json)?,
+            ComposeAction::Test { file, name } => compose::test(&cli.profile, &file, name.as_deref())?,
+            ComposeAction::Create {
+                file,
+                name,
+                env_file,
+                no_force_pull,
+                wait,
+                timeout,
+            } => {
+                let opts = compose::CreateOptions {
+                    name,
+                    env_file,
+                    force_pull: !no_force_pull,
+                    wait,
+                    timeout,
+                };
+                compose::create(&cli.profile, &file, &opts)?;
+            }
+            ComposeAction::Update {
+                name,
+                file,
+                env_file,
+                no_force_pull,
+                wait,
+                timeout,
+            } => {
+                let opts = compose::UpdateOptions {
+                    env_file,
+                    force_pull: !no_force_pull,
+                    wait,
+                    timeout,
+                };
+                compose::update(&cli.profile, &name, &file, &opts)?;
+            }
+            ComposeAction::Up { name } => compose::operate(&cli.profile, &name, "up")?,
+            ComposeAction::Down { name } => compose::operate(&cli.profile, &name, "down")?,
+            ComposeAction::Restart { name } => compose::operate(&cli.profile, &name, "restart")?,
+            ComposeAction::Stop { name } => compose::operate(&cli.profile, &name, "stop")?,
         },
         Commands::Task { action } => match action {
             TaskAction::Wait {

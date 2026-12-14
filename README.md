@@ -81,7 +81,7 @@
 这一版把工具从「人用的命令行」改成「agent 用的工具」，三条硬约束：
 
 1. **无状态凭据** —— 只用 API Key。agent 不需要密码、不需要过 MFA、不会因为会话过期而失效。
-2. **没有裸 shell 逃生门** —— 不提供「在面板本机执行任意命令」的接口。写操作一律走面板结构化 API（有审计、可分类、可审批）；面板 API 覆盖不到的事情不做，而不是留个洞。
+2. **没有裸 shell 逃生门** —— 不提供交互式终端，也不提供「在面板本机执行任意命令」的接口。写操作一律走面板结构化 API（进面板操作日志、可分类、可审批）。文件读写与面板「文件」页面等价、不设路径白名单；每次 `files write` 前面板会存一份原内容，删除进回收站，写坏了能回滚。
 3. **长任务可判定** —— 面板写操作多为异步任务，`task wait` 把「已提交」变成明确的成功/失败。
 
 ### 技术栈
@@ -218,13 +218,17 @@ echo "$PANEL_KEY" | 1panel-agent-cli init --url https://panel.example.com:41394 
 | 概览 | `dashboard`、`dashboard history` | 系统、负载、内存、磁盘、高占用进程；监控历史 |
 | 日志 | `logs operation/login/tail` | 面板操作与登录日志；按类别读系统/网站日志 |
 | 计划任务 | `cronjob list/records` | 计划任务列表与执行记录（只读） |
+| 文件 | `files ls/tree/read/grep/download` | 列目录、读文本、按内容搜索、下载 |
+| 文件 | `files write/upload/mkdir/mv/rm` | 写入（内容走 `--file`）、上传、建目录、改名、删除（进回收站） |
+| 文件 | `files log/show/restore` | 面板文件历史：查看与回滚 |
+| 编排 | `compose list/info/test/create/update/up/down/restart/stop` | Compose 编排；`update --file` 用本地 yaml 覆盖并重建 |
 | 任务 | `task wait/list` | 长任务阻塞到终态或查看历史 |
 | 应用商店 | `apps list/install/info/config/password/tags` | 含数据库与 Redis 连接信息 |
 | 数据库 | `db list/create/delete/users/user/passwd` | MySQL / MariaDB 数据库与用户 |
 | Redis | `redis list/info/config/passwd` | 实例状态、配置、密码 |
 | 网站 | `web list/create/config/https/ssl/upload/extract` | nginx 配置读写（保存后自动 reload） |
 | 防火墙 | `firewall ...`、`firewall docker ...` | 新旧接口自动适配 + Docker 端口守护 |
-| API | `api list/describe/get/post/put/delete` | 766 条源码路由目录，响应默认脱敏 |
+| API | `api list/describe/get/post/put/delete` | 766 条源码路由目录，响应默认脱敏；请求体可用 `--body-file` |
 | Skill | `skill install/list/uninstall` | 把自带 skill 装到 agent 目录 |
 
 <p align="right">(<a href="#readme-top">返回顶部</a>)</p>
@@ -326,7 +330,8 @@ v1.0.0 由 `key use` 写入的 profile 会自动识别；只有 `login` 会话�
 
 ## 已知限制
 
-- **不提供任意命令执行**。没有 `exec`，也不会有：所有能力走面板结构化 API。
+- **不提供任意命令执行**。没有 `exec`，也没有交互式终端：所有能力走面板结构化 API。
+- **文件写入没有路径白名单**。能写的范围与面板「文件」页面一致（面板自身拒绝的路径除外），写系统目录与在面板网页上操作等价。可回滚的前提是面板开启了「文件历史」与「回收站」：关闭文件历史时 `files write` 不留旧版本；关闭回收站时 `files rm` 默认拒绝执行，需 `--force`。
 - **取回 API Key 明文需要会话**。面板仅允许会话身份调用该接口，纯 key 模式下不可用。
 - **`latest` 漂移与 tag 变更要区分**。`forcePull` 能拉到新内容，但如果 compose 文件里写死了 tag，升级后下次 `compose up` 会拉回去，需要同时改 compose 文件。
 - **Windows 上配置文件没有 0600 等价保护**。key 明文文件沿用用户目录的默认 ACL；从 2.0.x 迁移后旧目录留下的 `.legacy` 也是明文副本，确认无误后可手动删除。

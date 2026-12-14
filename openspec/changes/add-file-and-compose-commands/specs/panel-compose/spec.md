@@ -34,19 +34,24 @@
 - **WHEN** 名称不存在
 - **THEN** 命令以非零退出码结束并列出可用编排名
 
-### Requirement: yaml 校验
+### Requirement: 新建前预检
 
-`compose test` SHALL 校验指定编排的 compose 文件是否合法，并输出校验结果。
+`compose test --file <yaml>` SHALL 在不落盘的前提下校验一份新编排能否创建：名称合法、yaml 可被 compose 解析、与已有编排不重名，并输出校验结果。面板的校验接口只针对新建，已有编排的 yaml 修改由 `compose update` 的失败回滚兜底。
 
 #### Scenario: 校验通过
 
-- **WHEN** 用户执行 `compose test storybloom`
-- **THEN** 命令以退出码 0 结束并提示配置有效
+- **WHEN** 用户执行 `compose test --file ./docker-compose.yml --name demo`
+- **THEN** 命令以退出码 0 结束并提示可以创建
 
 #### Scenario: 校验失败
 
-- **WHEN** compose 文件存在语法错误
+- **WHEN** yaml 存在语法错误
 - **THEN** 命令以非零退出码结束并输出面板返回的错误要点
+
+#### Scenario: 名称已被占用
+
+- **WHEN** 指定的名称与已有编排重名
+- **THEN** 命令以非零退出码结束并说明该名称已存在
 
 ### Requirement: 创建编排
 
@@ -61,6 +66,11 @@
 
 `compose update <name> --file` SHALL 用本地 yaml 覆盖面板上的编排文件并触发重建；支持 `--wait` 等待异步任务到终态，失败时输出面板错误信息。
 
+#### Scenario: 保留编排的环境变量
+
+- **WHEN** 用户执行 `compose update app --file ./docker-compose.yml` 且未提供 `--env-file`
+- **THEN** 编排原有的 `.env` 内容保持不变
+
 #### Scenario: 改镜像 tag 并生效
 
 - **WHEN** 用户把本地 yaml 的 `image:` 改成新 tag 后执行 `compose update app --file ./docker-compose.yml --wait`
@@ -73,12 +83,12 @@
 
 ### Requirement: 编排生命周期操作
 
-`compose up`、`compose down`、`compose restart`、`compose stop` SHALL 对指定编排执行对应操作，并支持等待任务。
+`compose up`、`compose down`、`compose restart`、`compose stop` SHALL 对指定编排执行对应操作，命令在操作完成后返回结果。
 
 #### Scenario: 停止编排
 
-- **WHEN** 用户执行 `compose stop app --wait`
-- **THEN** 该编排的容器停止，命令等待任务结束后输出结果
+- **WHEN** 用户执行 `compose stop app`
+- **THEN** 该编排的容器停止，命令输出结果并以退出码 0 结束
 
 ### Requirement: 与文件命令的分工
 

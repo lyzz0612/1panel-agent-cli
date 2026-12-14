@@ -157,6 +157,40 @@ impl PanelClient {
         self.finish(req.multipart(form), Some(Duration::from_secs(LONG_TIMEOUT_SECS)))
     }
 
+    /// 下载面板主机上的文件到本地(files/download),按块写入,返回字节数。
+    ///
+    /// 面板出错时仍回 HTTP 200 + JSON 错误体,靠 `Content-Disposition: attachment`
+    /// 区分;失败时删掉半成品,不留截断文件。
+    pub fn download_to(&self, remote: &str, local: &std::path::Path) -> Result<u64> {
+        let rb = self.http.get(self.url("api/v2/files/download")).query(&[("path", remote)]);
+        let mut resp = self.finish(rb, Some(Duration::from_secs(LONG_TIMEOUT_SECS)))?;
+        let status = resp.status();
+        let is_file = resp
+            .headers()
+            .get(reqwest::header::CONTENT_DISPOSITION)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("attachment"));
+        if !status.is_success() || !is_file {
+            let text = resp.text().unwrap_or_default();
+            return Err(crate::commands::panel_error(status.as_u16(), &text, "api/v2/files/download"));
+        }
+
+        crate::payload::ensure_parent(local)?;
+        let tmp = crate::payload::tmp_path(local);
+        let result = (|| -> Result<u64> {
+            let mut out = std::fs::File::create(&tmp).map_err(|e| anyhow!("创建 {} 失败: {e}", tmp.display()))?;
+            let n = std::io::copy(&mut resp, &mut out).map_err(|e| anyhow!("下载中断: {e}"))?;
+            out.sync_all().ok();
+            drop(out);
+            std::fs::rename(&tmp, local).map_err(|e| anyhow!("写入 {} 失败: {e}", local.display()))?;
+            Ok(n)
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        result
+    }
+
     /// 以事件流方式 GET,逐行返回 `data:` 内容(容器日志等)。
     ///
     /// 面板对出错的请求仍回 JSON(`{code,message}`),此时直接报错而不是当日志行吐出。
@@ -263,6 +297,55 @@ mod tests {
             }
         });
         format!("http://{addr}")
+    }
+
+    /// 带自定义响应头的假端点(一次性)。
+    fn fake_raw(head_extra: &'static str, body: &'static [u8]) -> String {
+        use std::io::Write;
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = std::io::Read::read(&mut sock, &mut buf);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\n{head_extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            sock.write_all(head.as_bytes()).unwrap();
+            sock.write_all(body).unwrap();
+        });
+        format!("http://{addr}")
+    }
+
+    #[test]
+    fn download_writes_exact_bytes() {
+        const BODY: &[u8] = b"\x00\x01\xFFbinary\r\n";
+        let base = fake_raw(
+            "Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=x.bin\r\n",
+            BODY,
+        );
+        let client = PanelClient::anonymous(&base, false, "", "").unwrap();
+        let local = std::env::temp_dir().join(format!("pac-dl-{}.bin", std::process::id()));
+        let n = client.download_to("/opt/x.bin", &local).unwrap();
+        assert_eq!(n, BODY.len() as u64);
+        assert_eq!(std::fs::read(&local).unwrap(), BODY);
+        let _ = std::fs::remove_file(&local);
+    }
+
+    #[test]
+    fn download_json_error_leaves_no_file() {
+        let base = fake_raw(
+            "Content-Type: application/json\r\n",
+            br#"{"code":500,"message":"open /x: no such file or directory"}"#,
+        );
+        let client = PanelClient::anonymous(&base, false, "", "").unwrap();
+        let local = std::env::temp_dir().join(format!("pac-dl-err-{}.bin", std::process::id()));
+        let e = client.download_to("/x", &local).unwrap_err().to_string();
+        assert!(e.contains("no such file"), "{e}");
+        assert!(!local.exists());
+        assert!(!crate::payload::tmp_path(&local).exists());
     }
 
     #[test]

@@ -213,6 +213,75 @@ Skill 内容随二进制编译,安装结果与当前 CLI 版本必然一致,可�
 | `web upload <domain> <file> [--to DIR]` | 上传文件 |
 | `web extract <domain> <archive> [--to DIR] [--type zip]` | 解压文件 |
 
+## files — 面板主机文件读写
+
+远程路径一律写绝对路径(以 `/` 开头)。内容型输入只从文件或 stdin 读(`--file <本地文件>`,`-` 表示 stdin),不接受把正文写在命令行里;读取的 UTF-8 BOM 会被去掉,非 UTF-8 文件直接报错。落盘由 CLI 自己写文件,不要用 shell 重定向(Windows PowerShell 5.1 的 `>` 会转码,二进制会损坏)。
+
+| 命令 | 说明 |
+|---|---|
+| `files ls <DIR> [-a] [-l] [--page N] [--page-size 200] [--json]` | 列目录;`-a` 含隐藏项,`-l` 显示权限、属主、大小、修改时间 |
+| `files tree <DIR> [--depth 1\|2] [--size] [-a] [--json]` | 目录树,面板一次最多展开 2 层;`--size` 附带一级子目录大小 |
+| `files read <FILE> [--lines A-B \| --tail N] [-n 200] [--json]` | 读文本,带行号;不指定范围时只显示前 `-n` 行,并在 stderr 说明总行数 |
+| `files read <FILE> --out <LOCAL>` | 全文按字节保存到本地(走下载通路,不经过终端) |
+| `files grep <PATTERN> <DIR> [-r] [-i] [-w] [-E] [--ext yml] [--max-files 500] [--json]` | 在目录里按内容搜索,输出 `路径:行号: 内容`;默认只扫当前目录,`-r` 含子目录 |
+| `files download <FILE> [LOCAL]` | 下载到本地;省略 LOCAL 存到当前目录,LOCAL 是目录时沿用远程文件名 |
+| `files write <FILE> --file <LOCAL\|-> [--create]` | 用本地内容覆盖远程文件;目标不存在时需要 `--create` |
+| `files upload <LOCAL> <DIR>` | 上传本地文件到远程目录,保留文件名,适合二进制与大文件 |
+| `files mkdir <DIR>` | 创建目录(含父目录);已存在时不报错 |
+| `files mv <SRC> <DST>` | 移动或改名;`DST` 是完整的新路径,已存在时拒绝 |
+| `files rm <PATH...> [--force]` | 删除,进面板回收站;回收站关闭时拒绝执行,`--force` 才永久删除 |
+| `files log [FILE] [分页] [--json]` | 文件历史:带路径时列该文件的版本链(含改名前的记录),否则列最近记录 |
+| `files show <ID> [--json]` | 查看某条历史记录保存的内容 |
+| `files restore <ID>` | 把文件恢复到该记录的内容;恢复前的内容也会记入历史 |
+
+**可回滚的写**:面板在每次 `files write` 前把原内容存进文件历史,`write` 成功后会打印 `回滚到写入前: files restore <ID>`。内容与原文件相同、或面板「文件 → 设置」关闭了文件历史时不会产生记录,命令会在 stderr 说明。`files log` 里每条记录保存的都是**该次操作之前**的内容;只有「保存」「恢复」两类记录能用 `restore`。
+
+`files write` 与 `files upload` 的区别:`write` 写文本内容、目标是完整文件路径、会记文件历史;`upload` 传任意文件到目录、保留原文件名、不记历史。
+
+不设路径白名单:能读写的范围与面板文件管理页面一致,面板自身拒绝的路径(如 `~/.ssh` 下的私钥)同样读不到。
+
+示例:
+
+```sh
+1panel-agent-cli files ls /opt/1panel/docker/compose -l
+1panel-agent-cli files grep image: /opt/1panel/docker/compose -r --ext yml
+1panel-agent-cli files read /opt/app/config.yml --out ./config.yml   # 取到本地编辑
+1panel-agent-cli files write /opt/app/config.yml --file ./config.yml   # 写回,打印回滚 ID
+1panel-agent-cli files log /opt/app/config.yml
+1panel-agent-cli files restore 42                                     # 写坏了,回到写入前
+```
+
+## compose — Docker Compose 编排
+
+`compose` 只管编排对象;yaml 内容用 `files read --out` 取到本地、改完再 `compose update --file` 提交。没有「替换 yaml 里某个字段」的专用命令。
+
+| 命令 | 说明 |
+|---|---|
+| `compose list [--name X] [--show-secret] [--json]` | 编排列表:运行/总数、来源(1Panel / Apps)、配置文件 |
+| `compose info <NAME> [--show-secret] [--json]` | 详情:配置文件、工作目录、容器状态与端口、`.env` |
+| `compose test --file <LOCAL\|-> [--name N]` | 新建前预检:名称、yaml 语法与重名,不落盘 |
+| `compose create --file <LOCAL\|-> [--name N] [--env-file F] [--no-force-pull] [--wait] [--timeout 600]` | 新建编排,文件写到面板数据目录下的 `docker/compose/<名称>/` |
+| `compose update <NAME> --file <LOCAL\|-> [--env-file F] [--no-force-pull] [--wait] [--timeout 600]` | 用本地 yaml 覆盖编排主文件并重建 |
+| `compose up\|down\|restart\|stop <NAME>` | 生命周期操作,同步执行,完成后返回 |
+
+注意:
+
+- `.env` 里的密码、密钥、token 一类值默认脱敏;`--show-secret` 显示原值。
+- `compose update` 默认保留原 `.env`;只有给了 `--env-file` 才替换。
+- `compose update` 总是先拉镜像再重建(默认强制拉取,浮动 `latest` 才能拿到新内容)。重建失败时面板会自动写回旧的 yaml,`--wait` 会打印失败原因与任务 ID。
+- 由多个 yaml 组成的编排,`update` 只替换主文件(`compose info` 的「配置文件」),其余文件不变。
+- `compose test` 只能校验「新建」;对已有编排的改动,直接 `update --wait`,失败会自动回滚 yaml。
+- 名称省略时取 yaml 顶层的 `name:`;两者都没有时报错。
+
+改镜像 tag 的完整流程(容器级的 `container upgrade` 不改 yaml,下次 `compose up` 会把 tag 拉回去):
+
+```sh
+1panel-agent-cli compose info mdcz                                         # 找到配置文件路径
+1panel-agent-cli files read /opt/1panel/docker/compose/mdcz/docker-compose.yml --out ./mdcz.yml
+# 本地编辑 ./mdcz.yml 里的 image:
+1panel-agent-cli compose update mdcz --file ./mdcz.yml --wait
+```
+
 ## firewall
 
 命令自动探测新版统一规则接口(`/hosts/firewall/settings`)和 v2.2.5 旧接口。新版创建流程会自动执行 `rules/check` → `rules`,删除使用托管规则 UUID;转发走独立 `/forward/*` 接口。
@@ -250,10 +319,12 @@ Skill 内容随二进制编译,安装结果与当前 CLI 版本必然一致,可�
 | `api list [--filter TEXT]` | 列出官方源码路由 |
 | `api describe <METHOD> <PATH>` | 路由元数据 + 当前面板 Swagger 请求模型 |
 | `api get <PATH>` | GET |
-| `api post <PATH> [--body JSON]` | POST |
-| `api put <PATH> [--body JSON]` | PUT |
+| `api post <PATH> [--body JSON \| --body-file <LOCAL\|->]` | POST |
+| `api put <PATH> [--body JSON \| --body-file <LOCAL\|->]` | PUT |
 | `api delete <PATH>` | DELETE |
+
+**请求体优先用 `--body-file`**。Windows PowerShell 5.1 调用原生程序时会吞掉参数里的双引号,`--body '{"page":1}'` 到 CLI 手里已经不是合法 JSON。`--body-file` 从文件或 stdin(`-`)读,发送前本地校验,出错时给出行号与列号,不会把坏 JSON 发给面板。两个参数互斥;不支持 `--body @文件` 写法(`@` 在 PowerShell 里是语法)。
 
 路径相对 `/api/v2`,请求自动带凭据头(Cookie+CSRF 或 API Key 签名)、`Accept-Language` 和 `CurrentNode`。响应默认脱敏(`password` / `apikey` / `token` / `secret` / 私钥块 → `***REDACTED***`)。
 
-这是**受控的通用兜底**:覆盖面板全部路由,结构化、有审计、无 shell 注入面。面板 API 覆盖不到的能力不提供,不设「在面板本机执行任意命令」的接口。
+这是**受控的通用兜底**:覆盖面板全部路由,结构化、有审计、无 shell 注入面。不提供交互式终端,也不设「在面板本机执行任意命令」的接口。

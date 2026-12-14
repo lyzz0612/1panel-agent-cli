@@ -163,17 +163,29 @@ pub fn panel_version(profile: &str) -> Result<(String, String)> {
     ))
 }
 
-pub fn api_call(profile: &str, method: ApiMethod, path: &str, body: Option<&str>) -> Result<()> {
+/// `api post/put` 的请求体来源:`--body` 字面值或 `--body-file` 文件(二选一)。
+pub enum Body<'a> {
+    None,
+    Literal(&'a str),
+    File(&'a str),
+}
+
+impl Body<'_> {
+    fn resolve(&self) -> Result<Value> {
+        match self {
+            Body::Literal(b) if !b.trim().is_empty() => crate::payload::parse_body_literal(b),
+            Body::File(path) => crate::payload::read_json(path),
+            _ => Ok(Value::Null),
+        }
+    }
+}
+
+pub fn api_call(profile: &str, method: ApiMethod, path: &str, body: Body) -> Result<()> {
+    // 先在本地校验请求体,坏 JSON 不发给面板
+    let json_body = body.resolve()?;
     let session = resolve(profile)?;
     let client = PanelClient::from_session(&session)?;
     let full = normalize_api_path(path);
-
-    let json_body = match body {
-        Some(b) if !b.trim().is_empty() => {
-            serde_json::from_str::<Value>(b).map_err(|e| anyhow!("--body 不是合法的 JSON: {e}"))?
-        }
-        _ => Value::Null,
-    };
 
     let resp = match method {
         ApiMethod::Get => client.get(&full)?,

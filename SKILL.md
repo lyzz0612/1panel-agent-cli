@@ -75,8 +75,33 @@ echo "<secret>" | 1panel-agent-cli init --url https://panel.example.com:41394 --
 ```sh
 1panel-agent-cli api list --filter template
 1panel-agent-cli api describe POST websites/templates/search
-1panel-agent-cli api post websites/templates/search --body '{"page":1,"pageSize":20}'
+1panel-agent-cli api post websites/templates/search --body-file ./req.json   # 请求体写进文件
 ```
+
+`api` 的请求体**一律用 `--body-file`**(文件或 `-` 表示 stdin)。Windows PowerShell 5.1 会吞掉 `--body '{"a":1}'` 里的双引号,CLI 收到的已不是 JSON。
+
+## 改文件与改 compose 配置
+
+文件读写用 `files`,不要用 `api` 拼 `files/save` 请求。内容一律经本地文件传递,不要把正文写进命令行参数:
+
+```sh
+1panel-agent-cli files read /opt/app/config.yml --out ./config.yml   # 1) 取到本地(按字节原样)
+# 2) 编辑本地文件
+1panel-agent-cli files write /opt/app/config.yml --file ./config.yml   # 3) 写回;输出里有「回滚到写入前: files restore <ID>」
+```
+
+写坏了用输出里的 ID 回滚:`files restore <ID>`;找历史用 `files log <路径>`。`files rm` 进回收站。写之前照常先给用户看计划(改哪个文件、改了什么),写之后把回滚 ID 告诉用户。
+
+**改 compose 的镜像 tag 或其他配置**,用编排命令而不是 `files write`(后者只换文件、不重建容器):
+
+```sh
+1panel-agent-cli compose info <name>                                  # 看配置文件路径与容器状态
+1panel-agent-cli files read <配置文件路径> --out ./compose.yml
+# 编辑 ./compose.yml
+1panel-agent-cli compose update <name> --file ./compose.yml --wait     # 覆盖并重建;失败时面板自动写回旧文件
+```
+
+`compose update` 默认保留原 `.env`,并且总是先拉镜像。`.env` 里的密钥在输出中默认脱敏,不要用 `--show-secret` 去读,除非用户要求。
 
 ## 主场景:升级用 latest 的容器
 
@@ -138,6 +163,23 @@ tag 本身要变(latest → 1.2.3)      → 只升容器不改 yaml,下次 compo
 1panel-agent-cli logs tail website:example.com/error.log
 1panel-agent-cli cronjob list
 1panel-agent-cli cronjob records <id> --log
+
+# 文件
+1panel-agent-cli files ls /opt/app -l
+1panel-agent-cli files grep image: /opt/1panel/docker/compose -r --ext yml
+1panel-agent-cli files read /opt/app/config.yml --tail 50
+1panel-agent-cli files read /opt/app/config.yml --out ./config.yml
+1panel-agent-cli files write /opt/app/config.yml --file ./config.yml
+1panel-agent-cli files log /opt/app/config.yml
+1panel-agent-cli files restore <id>
+1panel-agent-cli files upload ./dist.tar.gz /opt/app
+1panel-agent-cli files download /opt/app/app.log ./app.log
+
+# 编排
+1panel-agent-cli compose list
+1panel-agent-cli compose info <name>
+1panel-agent-cli compose update <name> --file ./compose.yml --wait
+1panel-agent-cli compose restart <name>
 
 # 任务
 1panel-agent-cli task wait <id>
