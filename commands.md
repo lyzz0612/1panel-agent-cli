@@ -4,7 +4,9 @@
 
 ## 配置
 
-本工具只用 API Key 鉴权。每个 profile 存一份配置(`~/.config/1panel-agent-cli/<profile>.json`,0600)。
+本工具只用 API Key 鉴权。每个 profile 存一份配置:Unix 为 `~/.config/1panel-agent-cli/<profile>.json`(权限 0600),Windows 为 `%USERPROFILE%\.config\1panel-agent-cli\<profile>.json`(无等价权限收紧)。`config show` 会打印实际路径。
+
+2.0.x 在 Windows 上把配置写在 `%APPDATA%\1panel-agent-cli\`。升级后首次执行任意命令会自动迁移到新目录,stderr 打印一行提示,旧文件保留为 `<profile>.json.legacy`(明文副本,确认无误后可手动删除)。新目录已有同名 profile 时以新目录为准,旧文件不动。
 
 | 命令 | 说明 |
 |---|---|
@@ -76,7 +78,7 @@ tag 本身要变(latest → 1.2.3)      → 只改容器不改 yaml,下次 compo
 - 由应用商店创建的容器升级后会脱离应用管理,命令会打印提示。
 - 当前镜像若以 `sha256:` 摘要记录,必须用 `--image` 明确指定目标。
 - 提交前建议 `--dry-run` 先看影响面(适合审批前评估)。
-- 升级前的镜像引用记录在 `~/.config/1panel-agent-cli/upgrade-history.jsonl`。**浮动 tag 没有自动回滚**:旧内容一旦被覆盖,凭 compose 文件无法复原。
+- 升级前的镜像引用记录在配置目录下的 `upgrade-history.jsonl`。**浮动 tag 没有自动回滚**:旧内容一旦被覆盖,凭 compose 文件无法复原。
 
 示例:
 

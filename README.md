@@ -256,6 +256,10 @@ echo "$PANEL_KEY" | 1panel-agent-cli init --url https://panel.example.com:41394 
 优先级：环境变量 > profile 文件 > 默认值，`config show` 会标出每项的来源。CLI 启动时依次从当前目录、可执行文件所在目录加载 `.env`（也可 `--env <path>` 指定），其中的变量按环境变量处理。用 `--profile <name>` 保存多套配置。
 
 v1.0.0 由 `key use` 写入的 profile 会自动识别；只有 `login` 会话的旧 profile 需 `init --force` 重建。
+
+配置文件位置：Unix 为 `~/.config/1panel-agent-cli/<profile>.json`，Windows 为 `%USERPROFILE%\.config\1panel-agent-cli\<profile>.json`，以 `config show` 打印的路径为准。
+
+从 2.0.x 升级：2.0.x 在 Windows 上把配置放在 `%APPDATA%\1panel-agent-cli\`。2.1.0 首次执行任意命令时会自动迁移到新目录，旧文件保留为 `<profile>.json.legacy`。如需降级回 2.0.x，把 `.legacy` 改回 `<profile>.json` 即可。
 <p align="right">(<a href="#readme-top">返回顶部</a>)</p>
 
 <!-- SECURITY -->
@@ -263,9 +267,9 @@ v1.0.0 由 `key use` 写入的 profile 会自动识别；只有 `login` 会话�
 ## 安全说明
 
 - `.env` 可能包含 API Key 明文，**请勿提交到版本库**。
-- `init` / `config` 会把 key 写入 `~/.config/1panel-agent-cli/<profile>.json`（权限 0600）；交互输入 key 时不回显，非交互可用 `--key -` 从 stdin 传入，避免进入 shell 历史。
+- `init` / `config` 会把 key 明文写入配置目录的 `<profile>.json`。Unix 下权限收紧为 0600；**Windows 下没有等价的权限收紧**，文件沿用用户目录的默认 ACL。交互输入 key 时不回显，非交互可用 `--key -` 从 stdin 传入，避免进入 shell 历史。
 - `api` 命令的响应默认脱敏：命中 `password` / `apikey` / `token` / `secret` / 私钥等字段输出为 `***REDACTED***`。
-- `container upgrade` 会在 `~/.config/1panel-agent-cli/upgrade-history.jsonl` 记录升级前的镜像引用，便于事后追查。
+- `container upgrade` 会在配置目录的 `upgrade-history.jsonl` 记录升级前的镜像引用，便于事后追查。
 - 不发送 CSRF 头 —— 面板在 `API_AUTH=true` 时已豁免 CSRF 校验。
 
 <p align="right">(<a href="#readme-top">返回顶部</a>)</p>
@@ -321,6 +325,7 @@ v1.0.0 由 `key use` 写入的 profile 会自动识别；只有 `login` 会话�
 - **不提供任意命令执行**。没有 `exec`，也不会有：所有能力走面板结构化 API。
 - **取回 API Key 明文需要会话**。面板仅允许会话身份调用该接口，纯 key 模式下不可用。
 - **`latest` 漂移与 tag 变更要区分**。`forcePull` 能拉到新内容，但如果 compose 文件里写死了 tag，升级后下次 `compose up` 会拉回去，需要同时改 compose 文件。
+- **Windows 上配置文件没有 0600 等价保护**。key 明文文件沿用用户目录的默认 ACL；从 2.0.x 迁移后旧目录留下的 `.legacy` 也是明文副本，确认无误后可手动删除。
 - **部分能力依赖新版面板**。更新检测、多 key 管理、统一防火墙与 Docker 端口守护要求 dev-v2 / v2.3+，旧版会明确报错。
 
 <p align="right">(<a href="#readme-top">返回顶部</a>)</p>

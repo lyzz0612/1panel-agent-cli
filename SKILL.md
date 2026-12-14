@@ -45,6 +45,8 @@ echo "<secret>" | 1panel-agent-cli init --url https://panel.example.com:41394 --
 
 也可用环境变量 `PANEL_URL` / `PANEL_API_KEY` / `PANEL_KEY_ID` / `PANEL_KEY_SIGN` 覆盖 profile。不带子命令的 `config` 与无参数的 `init` 是交互式逐项问答,只适合人在终端里用。
 
+配置文件位置:Unix `~/.config/1panel-agent-cli/<profile>.json`,Windows `%USERPROFILE%\.config\1panel-agent-cli\<profile>.json`;以 `config show` 打印的路径为准。旧版留在 `%APPDATA%` 的配置会在首次运行时自动迁移,迁移提示只出现在 stderr。
+
 ## 操作流程
 
 任何面板操作前先执行,四项全通过再继续:
@@ -95,7 +97,7 @@ tag 本身要变(latest → 1.2.3)      → 只升容器不改 yaml,下次 compo
 - 同一镜像的多个容器会合并成一次提交。
 - 应用商店创建的容器升级后会脱离应用管理,面板与 CLI 都会提示这一点;遇到要先告知用户。
 - 当前镜像以 `sha256:` 摘要记录时,必须用 `--image` 明确给出目标。
-- **浮动 tag 没有自动回滚**。升级前 CLI 会把旧镜像引用写进 `~/.config/1panel-agent-cli/upgrade-history.jsonl`,但旧内容被覆盖后凭 yaml 无法复原。对生产服务,先建议备份/确认可快速重建。
+- **浮动 tag 没有自动回滚**。升级前 CLI 会把旧镜像引用写进配置目录的 `upgrade-history.jsonl`(Unix `~/.config/1panel-agent-cli/`,Windows `%USERPROFILE%\.config\1panel-agent-cli\`),但旧内容被覆盖后凭 yaml 无法复原。对生产服务,先建议备份/确认可快速重建。
 
 ## 命令速查
 

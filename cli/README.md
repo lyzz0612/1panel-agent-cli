@@ -39,11 +39,13 @@ API Key 请求头(面板侧 `core/app/auth/api_auth.go`):
 ## 本地文件
 
 ```
-~/.config/1panel-agent-cli/<profile>.json      profile 配置(0600;含 API Key 明文)
+~/.config/1panel-agent-cli/<profile>.json      profile 配置(Unix 下 0600;含 API Key 明文)
 ~/.config/1panel-agent-cli/upgrade-history.jsonl   容器升级前镜像引用记录
 ```
 
-Windows 上为 `%APPDATA%\1panel-agent-cli\`。
+Windows 上同样是主目录下的 `.config`:`%USERPROFILE%\.config\1panel-agent-cli\`,没有 0600 的等价权限收紧。主目录不可知时回退系统配置目录。
+
+2.0.x 在 Windows 上用的是 `%APPDATA%\1panel-agent-cli\`。2.1.0 起每次启动先检查旧目录:新目录没有同名 profile 时把旧文件迁过来,旧文件改名为 `.legacy` 保留;新目录不可写时本次继续用旧目录并告警。提示一律写 stderr,不影响 stdout 的 JSON 输出。
 
 ## 常用
 

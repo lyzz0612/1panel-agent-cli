@@ -376,6 +376,9 @@ pub fn show(profile: &str, show_secret: bool) -> Result<()> {
     } else {
         println!("配置文件: {} (不存在,运行 `1panel-agent-cli init` 创建)", path.display());
     }
+    if let Some(note) = crate::session::legacy_status(profile) {
+        println!("{note}");
+    }
     if let Some(env) = crate::config::find_env_file() {
         println!(".env    : {}", env.display());
     }

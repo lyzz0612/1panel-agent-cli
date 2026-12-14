@@ -882,6 +882,8 @@ fn main() -> Result<()> {
     }
 
     let cli = Cli::parse();
+    // 分发子命令前确定配置目录;2.0.x 留在旧目录的配置在这里自动迁移(提示只写 stderr)
+    session::init_config_dir();
     config::load_env_file(cli.env.as_deref())?;
     config::set_node_override(cli.node.as_deref());
 
