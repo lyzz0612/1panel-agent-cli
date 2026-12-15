@@ -9,7 +9,9 @@
   <p align="center">
     1Panel v2 面板管理 Skill + CLI —— 面向 agent 的无状态运维工具
     <br />
-    <sub>前身 <code>tech-1panel-cli</code>，最初版本 fork 自 <a href="https://github.com/lu9944/tech-1panel-cli">lu9944/tech-1panel-cli</a>；后经重构，已与原项目基本无关，故断开了 fork 关联。v0.6.0 起更名为 <code>1panel-agent-cli</code></sub>
+    <em>前身 <code>tech-1panel-cli</code>，最初版本 fork 自 <a href="https://github.com/lu9944/tech-1panel-cli">lu9944/tech-1panel-cli</a></em>
+    <br />
+    <em>后经重构，已与原项目基本无关，故断开了 fork 关联；v0.6.0 起更名为 <code>1panel-agent-cli</code></em>
     <br />
     <a href="commands.md"><strong>命令速查表 »</strong></a>
     <br />
