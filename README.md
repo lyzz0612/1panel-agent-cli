@@ -9,7 +9,7 @@
   <p align="center">
     1Panel v2 面板管理 Skill + CLI —— 面向 agent 的无状态运维工具
     <br />
-    <em>前身 <code>tech-1panel-cli</code> / <code>1panel-cli</code>，v0.6.0 起更名为 <code>1panel-agent-cli</code></em>
+    <sub>前身 <code>tech-1panel-cli</code>，最初版本 fork 自 <a href="https://github.com/lu9944/tech-1panel-cli">lu9944/tech-1panel-cli</a>；后经重构，已与原项目基本无关，故断开了 fork 关联。v0.6.0 起更名为 <code>1panel-agent-cli</code></sub>
     <br />
     <a href="commands.md"><strong>命令速查表 »</strong></a>
     <br />
@@ -26,6 +26,12 @@
 [![Rust][rust-shield]][rust-url]
 [![Platform][platform-shield]][release-url]
 [![License][license-shield]][license-url]
+
+[![LINUX DO][linux-do-shield]][linux-do-url]
+
+<sub>本项目积极参与并认可 <a href="https://linux.do">LINUX DO</a> 社区。</sub>
+<br />
+<sub>1panel-agent-cli is proud to be part of the <a href="https://linux.do">LINUX DO</a> community.</sub>
 
 </div>
 
@@ -377,6 +383,7 @@ MIT。
 ## 致谢
 
 - [1Panel](https://1panel.cn) —— 面板本体与官方 API
+- [lu9944/tech-1panel-cli](https://github.com/lu9944/tech-1panel-cli) —— 最初版本的来源（重构后已与原项目断开关联）
 - [othneildrew/Best-README-Template](https://github.com/othneildrew/Best-README-Template) —— README 结构基准
 
 <p align="right">(<a href="#readme-top">返回顶部</a>)</p>
@@ -392,3 +399,5 @@ MIT。
 [platform-shield]: https://img.shields.io/badge/platform-linux%20%7C%20macOS%20%7C%20Windows-lightgrey
 [license-shield]: https://img.shields.io/badge/license-MIT-green
 [license-url]: https://opensource.org/licenses/MIT
+[linux-do-shield]: https://img.shields.io/badge/LINUX%20DO-Community-1f425f?style=for-the-badge&logo=discourse&logoColor=white
+[linux-do-url]: https://linux.do
