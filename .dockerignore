@@ -1,0 +1,7 @@
+.git
+.github
+cli/target
+**/target
+npm
+docs
+.cargo-direct

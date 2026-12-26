@@ -1,0 +1,34 @@
+# 1panel-mcp:把 1Panel 面板能力以 MCP over HTTP 暴露给 AI 客户端。
+#
+#   cp .env.mcp.example .env   # 填 PANEL_URL / PANEL_API_KEY / MCP_TOKEN
+#   docker compose up -d
+#   curl http://127.0.0.1:8787/healthz
+#
+# MCP 端点: http://<host>:8787/mcp  (header: Authorization: Bearer $MCP_TOKEN)
+
+services:
+  1panel-mcp:
+    image: ghcr.io/lyzz0612/1panel-mcp:latest
+    # 想从源码构建就换成:
+    # build:
+    #   context: .
+    container_name: 1panel-mcp
+    restart: unless-stopped
+    environment:
+      PANEL_URL: ${PANEL_URL}
+      PANEL_API_KEY: ${PANEL_API_KEY}
+      PANEL_KEY_ID: ${PANEL_KEY_ID:-}
+      PANEL_KEY_SIGN: ${PANEL_KEY_SIGN:-}
+      PANEL_INSECURE: ${PANEL_INSECURE:-false}
+      PANEL_NODE: ${PANEL_NODE:-}
+      PANEL_LANGUAGE: ${PANEL_LANGUAGE:-zh}
+      MCP_TOKEN: ${MCP_TOKEN}
+      MCP_PORT: 8787
+      # 收紧/放开写操作:true 时只暴露只读工具
+      MCP_READONLY: ${MCP_READONLY:-false}
+      # 反代或 NAS 访问时如需校验 Host 再打开
+      # MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-}
+    ports:
+      # 默认只绑本机回环;要让局域网/远程客户端连接改成 "8787:8787" 并自行加 TLS
+      - "127.0.0.1:8787:8787"
+    # 二进制是静态链接的,distroless 里没有 shell,健康检查请从宿主机 curl /healthz
