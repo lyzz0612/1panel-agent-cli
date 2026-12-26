@@ -324,6 +324,9 @@ async fn healthz() -> impl IntoResponse {
 
 /// 启动 HTTP 服务(阻塞到进程退出)。
 pub async fn serve(cfg: Config) -> Result<()> {
+    // 启动即校验凭据齐全(只查环境变量,不探测面板),避免带着错配置上线。
+    crate::session::from_env()?;
+
     let cfg = Arc::new(cfg);
     let allowed = cfg.allowed_hosts.clone();
 
