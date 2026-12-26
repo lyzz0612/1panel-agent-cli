@@ -254,7 +254,7 @@ pub fn redact(value: &Value) -> Value {
     }
 }
 
-fn normalize_api_path(path: &str) -> String {
+pub(crate) fn normalize_api_path(path: &str) -> String {
     let p = path.trim_start_matches('/');
     if p.starts_with("api/v2/") {
         p.to_string()

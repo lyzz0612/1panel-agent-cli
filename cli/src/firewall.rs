@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use crate::client::PanelClient;
 use crate::session::resolve;
 
-const BASE: &str = "api/v2/hosts/firewall";
+pub(crate) const BASE: &str = "api/v2/hosts/firewall";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,7 +44,7 @@ fn check_code(resp: &Value) -> Result<()> {
     Ok(())
 }
 
-fn response_json(resp: Response, context: &str) -> Result<Value> {
+pub(crate) fn response_json(resp: Response, context: &str) -> Result<Value> {
     let status = resp.status();
     let text = resp.text().unwrap_or_default();
     let value: Value = serde_json::from_str(&text)
@@ -59,7 +59,7 @@ fn response_json(resp: Response, context: &str) -> Result<Value> {
     Ok(value)
 }
 
-fn post_json(client: &PanelClient, path: &str, body: &Value, context: &str) -> Result<Value> {
+pub(crate) fn post_json(client: &PanelClient, path: &str, body: &Value, context: &str) -> Result<Value> {
     response_json(client.post_json(path, body)?, context)
 }
 
@@ -68,7 +68,7 @@ fn client_for(profile: &str) -> Result<PanelClient> {
     PanelClient::from_session(&session)
 }
 
-fn supports_unified_api(client: &PanelClient) -> bool {
+pub(crate) fn supports_unified_api(client: &PanelClient) -> bool {
     let Ok(resp) = client.get(&format!("{BASE}/settings")) else {
         return false;
     };
@@ -80,7 +80,7 @@ fn supports_unified_api(client: &PanelClient) -> bool {
         .is_some_and(|v| v["code"].as_i64() == Some(200))
 }
 
-fn firewall_base(client: &PanelClient) -> Result<Value> {
+pub(crate) fn firewall_base(client: &PanelClient) -> Result<Value> {
     post_json(
         client,
         &format!("{BASE}/base"),
@@ -89,7 +89,7 @@ fn firewall_base(client: &PanelClient) -> Result<Value> {
     )
 }
 
-fn firewall_provider(client: &PanelClient) -> Result<String> {
+pub(crate) fn firewall_provider(client: &PanelClient) -> Result<String> {
     let resp = firewall_base(client)?;
     let data = &resp["data"];
     let provider = data["backend"]
@@ -323,7 +323,7 @@ fn scopes(provider: &str) -> Vec<Value> {
     }
 }
 
-fn unified_inventory(client: &PanelClient, provider: &str, info: &str) -> Result<Vec<Value>> {
+pub(crate) fn unified_inventory(client: &PanelClient, provider: &str, info: &str) -> Result<Vec<Value>> {
     let body = json!({
         "page": 1,
         "pageSize": 500,
@@ -343,7 +343,7 @@ fn unified_inventory(client: &PanelClient, provider: &str, info: &str) -> Result
         .unwrap_or_default())
 }
 
-fn field<'a>(rule: &'a Value, name: &str) -> &'a str {
+pub(crate) fn field<'a>(rule: &'a Value, name: &str) -> &'a str {
     rule[name].as_str().unwrap_or("")
 }
 
@@ -468,7 +468,7 @@ pub struct PortOptions {
     pub desc: String,
 }
 
-fn validate_strategy(strategy: &str) -> Result<String> {
+pub(crate) fn validate_strategy(strategy: &str) -> Result<String> {
     match strategy.to_ascii_lowercase().as_str() {
         "accept" | "allow" => Ok("accept".into()),
         "drop" | "deny" | "block" => Ok("drop".into()),
@@ -518,7 +518,7 @@ fn rule_scope(provider: &str, family: &str) -> Value {
     }
 }
 
-fn port_rules(provider: &str, port: &str, opts: &PortOptions) -> Result<Vec<Value>> {
+pub(crate) fn port_rules(provider: &str, port: &str, opts: &PortOptions) -> Result<Vec<Value>> {
     let action = validate_strategy(&opts.strategy)?;
     let family = if opts.source.is_empty() && provider == "firewalld" {
         "inet"
@@ -540,7 +540,7 @@ fn port_rules(provider: &str, port: &str, opts: &PortOptions) -> Result<Vec<Valu
         .collect())
 }
 
-fn ip_rules(provider: &str, address: &str, opts: &IpOptions) -> Result<Vec<Value>> {
+pub(crate) fn ip_rules(provider: &str, address: &str, opts: &IpOptions) -> Result<Vec<Value>> {
     Ok(vec![json!({
         "scope": rule_scope(provider, address_family(address)),
         "protocol": "all",
@@ -550,7 +550,7 @@ fn ip_rules(provider: &str, address: &str, opts: &IpOptions) -> Result<Vec<Value
     })])
 }
 
-fn unified_create(client: &PanelClient, rules: Vec<Value>, label: &str) -> Result<()> {
+pub(crate) fn unified_create(client: &PanelClient, rules: Vec<Value>, label: &str) -> Result<()> {
     let check = post_json(
         client,
         &format!("{BASE}/rules/check"),
@@ -621,7 +621,7 @@ fn unified_create(client: &PanelClient, rules: Vec<Value>, label: &str) -> Resul
     Ok(())
 }
 
-fn stable_port(
+pub(crate) fn stable_port(
     client: &PanelClient,
     operation: &str,
     port: &str,
@@ -653,19 +653,19 @@ fn stable_port(
     Ok(())
 }
 
-fn address_eq(actual: &str, expected: &str) -> bool {
+pub(crate) fn address_eq(actual: &str, expected: &str) -> bool {
     let actual = actual.split('/').next().unwrap_or(actual);
     let expected = expected.split('/').next().unwrap_or(expected);
     actual.eq_ignore_ascii_case(expected)
 }
 
-fn protocol_eq(actual: &str, expected: &str) -> bool {
+pub(crate) fn protocol_eq(actual: &str, expected: &str) -> bool {
     expected
         .split('/')
         .any(|part| part.eq_ignore_ascii_case(actual))
 }
 
-fn unified_delete(client: &PanelClient, uuids: Vec<String>, label: &str) -> Result<()> {
+pub(crate) fn unified_delete(client: &PanelClient, uuids: Vec<String>, label: &str) -> Result<()> {
     if uuids.is_empty() {
         return Err(anyhow!(
             "未找到可删除的托管规则: {label};外部或受保护规则不能由 CLI 删除"
@@ -736,7 +736,7 @@ pub struct IpOptions {
     pub desc: String,
 }
 
-fn stable_ip(client: &PanelClient, operation: &str, address: &str, opts: &IpOptions) -> Result<()> {
+pub(crate) fn stable_ip(client: &PanelClient, operation: &str, address: &str, opts: &IpOptions) -> Result<()> {
     post_json(
         client,
         &format!("{BASE}/ip"),
@@ -809,7 +809,7 @@ fn parse_target(target: &str) -> Result<(String, String)> {
     Ok((ip.to_string(), port.to_string()))
 }
 
-fn operate_forward(
+pub(crate) fn operate_forward(
     client: &PanelClient,
     unified: bool,
     operation: &str,
@@ -903,7 +903,7 @@ pub fn batch_add(profile: &str, ports: &str, opts: &PortOptions) -> Result<()> {
 
 // ---------- Docker 端口守护(新版统一防火墙 API) ----------
 
-fn unified_api_required(client: &PanelClient) -> Result<()> {
+pub(crate) fn unified_api_required(client: &PanelClient) -> Result<()> {
     if !supports_unified_api(client) {
         return Err(anyhow!(
             "当前面板不支持新版统一防火墙 API(未检测到 /hosts/firewall/settings);\
@@ -913,7 +913,7 @@ fn unified_api_required(client: &PanelClient) -> Result<()> {
     Ok(())
 }
 
-fn docker_base(client: &PanelClient) -> Result<Value> {
+pub(crate) fn docker_base(client: &PanelClient) -> Result<Value> {
     response_json(
         client.get(&format!("{BASE}/docker/ports"))?,
         "查询 Docker 端口守护状态失败",
@@ -985,7 +985,7 @@ fn endpoint_line(e: &Value) -> String {
     port_display
 }
 
-fn docker_mode_zh(mode: &str) -> String {
+pub(crate) fn docker_mode_zh(mode: &str) -> String {
     match mode {
         "allow_sources" => "仅允许来源".to_string(),
         "deny_sources" => "拒绝来源".to_string(),
@@ -1103,7 +1103,7 @@ pub fn docker_operate(profile: &str, operation: &str) -> Result<()> {
     Ok(())
 }
 
-fn parse_docker_port(port: &str) -> Result<(String, u64)> {
+pub(crate) fn parse_docker_port(port: &str) -> Result<(String, u64)> {
     let port = port.trim();
     if let Ok(num) = port.parse::<u64>() {
         return Ok((String::new(), num));
@@ -1122,7 +1122,7 @@ fn parse_docker_port(port: &str) -> Result<(String, u64)> {
     ))
 }
 
-fn docker_published_endpoints(
+pub(crate) fn docker_published_endpoints(
     client: &PanelClient,
     port: &str,
     protocol: &str,

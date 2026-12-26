@@ -26,6 +26,7 @@ pub mod files;
 pub mod firewall;
 pub mod keycmd;
 pub mod logs;
+pub mod mcp;
 pub mod output;
 pub mod payload;
 pub mod redis;

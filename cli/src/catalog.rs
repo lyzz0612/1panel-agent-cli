@@ -216,7 +216,37 @@ fn collect_refs(
     }
 }
 
-pub fn describe(profile: &str, method: &str, path: &str) -> Result<()> {
+/// 路由清单(内置清单 + 运行时 Swagger 合并),供 MCP 返回。
+pub(crate) fn routes_doc(client: &PanelClient, filter: &str) -> Result<Value> {
+    let catalog = builtin()?;
+    let runtime = swagger_of(client);
+    let routes = merged_routes(&catalog, runtime.as_ref());
+    let needle = filter.to_ascii_lowercase();
+    let items: Vec<Value> = routes
+        .iter()
+        .filter(|route| needle.is_empty() || route_text(route).contains(&needle))
+        .map(|route| {
+            json!({
+                "method": route.method,
+                "path": route.path,
+                "handler": route.handler,
+                "summary": route.summary,
+                "tags": route.tags,
+                "swaggerDocumented": route.swagger_documented,
+            })
+        })
+        .collect();
+    Ok(json!({
+        "items": items,
+        "total": items.len(),
+        "panelVersion": catalog.panel_version,
+        "baselineRouteCount": catalog.route_count,
+        "swaggerAvailable": runtime.is_some(),
+    }))
+}
+
+/// 单个 API 的定义与请求模型(内置清单 + Swagger operation/schemas)。
+pub(crate) fn describe_doc(client: &PanelClient, method: &str, path: &str) -> Result<Value> {
     let method = method.to_ascii_uppercase();
     let path = normalize_path(path);
     let catalog = builtin()?;
@@ -224,46 +254,63 @@ pub fn describe(profile: &str, method: &str, path: &str) -> Result<()> {
         .routes
         .iter()
         .find(|route| route.method == method && route.path == path);
-    let runtime = runtime_swagger(profile);
+    let runtime = swagger_of(client);
     let operation = runtime
         .as_ref()
         .and_then(|swagger| swagger_operation(swagger, &method, &path));
     if route.is_none() && operation.is_none() {
         return Err(anyhow!(
-            "内置 {} 清单和当前面板 Swagger 中均未找到 {method} {path};可运行 `api list --filter <关键字>`",
+            "内置 {} 清单和当前面板 Swagger 中均未找到 {method} {path}",
             catalog.panel_version
         ));
     }
 
-    let mut result = BTreeMap::new();
-    result.insert("method", json!(method));
-    result.insert("path", json!(path));
+    let mut result = serde_json::Map::new();
+    result.insert("method".into(), json!(method));
+    result.insert("path".into(), json!(path));
     if let Some(route) = route {
-        result.insert("handler", json!(route.handler));
-        result.insert("source", json!(route.source));
-        result.insert("summary", json!(route.summary));
-        result.insert("tags", json!(route.tags));
-        result.insert("swaggerDocumented", json!(route.swagger_documented));
+        result.insert("handler".into(), json!(route.handler));
+        result.insert("source".into(), json!(route.source));
+        result.insert("summary".into(), json!(route.summary));
+        result.insert("tags".into(), json!(route.tags));
+        result.insert("swaggerDocumented".into(), json!(route.swagger_documented));
     } else {
-        result.insert("source", json!("runtime-swagger"));
-        result.insert("runtimeOnly", json!(true));
+        result.insert("source".into(), json!("runtime-swagger"));
+        result.insert("runtimeOnly".into(), json!(true));
     }
 
     if let (Some(swagger), Some(operation)) = (runtime.as_ref(), operation) {
-        result.insert("operation", operation.clone());
+        result.insert("operation".into(), operation.clone());
         let mut seen = BTreeSet::new();
         let mut schemas = Map::new();
         collect_refs(operation, swagger, &mut seen, &mut schemas);
         if !schemas.is_empty() {
-            result.insert("schemas", Value::Object(schemas));
+            result.insert("schemas".into(), Value::Object(schemas));
         }
     } else if route.is_some() {
         result.insert(
-            "note",
+            "note".into(),
             json!("当前面板 Swagger 未收录或不可用;请求体请结合 handler/source 查看"),
         );
     }
-    println!("{}", serde_json::to_string_pretty(&result)?);
+    Ok(Value::Object(result))
+}
+
+fn swagger_of(client: &PanelClient) -> Option<Value> {
+    let response = client.get("1panel/swagger/doc.json").ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    response.json().ok()
+}
+
+pub fn describe(profile: &str, method: &str, path: &str) -> Result<()> {
+    let session = resolve(profile)?;
+    let client = PanelClient::from_session(&session)?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&describe_doc(&client, method, path)?)?
+    );
     Ok(())
 }
 

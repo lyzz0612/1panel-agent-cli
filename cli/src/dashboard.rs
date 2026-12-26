@@ -113,6 +113,67 @@ fn f64_of(v: &Value) -> f64 {
     v.as_f64().unwrap_or(0.0)
 }
 
+// ===================== MCP 复用入口 =====================
+
+/// 概览文档(与 `dashboard --json` 同一份结构),失败段写成 `{"error": "..."}`。
+pub(crate) fn overview_doc(client: &PanelClient, io: &str, net: &str) -> Result<Value> {
+    let sections = fetch(client, io, net);
+    if sections.all_failed() {
+        let e = sections.os.err().map(|e| format!("{e:#}")).unwrap_or_default();
+        return Err(anyhow!("概览数据全部获取失败:\n{e}"));
+    }
+    Ok(build_doc(&sections))
+}
+
+/// 监控历史序列(与 `dashboard history --json` 同一份结构)。
+pub(crate) fn history_doc(
+    client: &PanelClient,
+    range: &str,
+    param: &str,
+    io: &str,
+    net: &str,
+) -> Result<Value> {
+    let param = param.trim().to_lowercase();
+    if !PARAMS.contains(&param.as_str()) {
+        return Err(anyhow!("param 只能是 {}", PARAMS.join(" / ")));
+    }
+
+    let (start, end) = output::parse_range(range, output::now_unix())?;
+    let body = json!({
+        "param": param,
+        "io": io,
+        "network": net,
+        "startTime": start,
+        "endTime": end,
+    });
+    let data = request(client, "POST", "api/v2/hosts/monitor/search", Some(&body))?;
+    let groups = data.as_array().cloned().unwrap_or_default();
+
+    let mut points: Vec<Value> = Vec::new();
+    for (group, cols) in columns(&param) {
+        let Some(g) = groups.iter().find(|g| str_of(g, "param") == *group) else {
+            continue;
+        };
+        let values = g["value"].as_array().cloned().unwrap_or_default();
+        for (i, v) in values.iter().enumerate() {
+            if points.len() <= i {
+                points.push(json!({ "time": v["createdAt"] }));
+            }
+            for c in *cols {
+                let key = if *group == "base" { c.to_string() } else { format!("{group}.{c}") };
+                points[i][key] = v[*c].clone();
+            }
+        }
+    }
+
+    let total = points.len() as i64;
+    let mut doc = output::list_doc(points, total);
+    doc["param"] = json!(param);
+    doc["startTime"] = json!(start);
+    doc["endTime"] = json!(end);
+    Ok(doc)
+}
+
 fn print_human(doc: &Value) {
     let unavailable = |v: &Value| v.get("error").and_then(Value::as_str).map(str::to_string);
 

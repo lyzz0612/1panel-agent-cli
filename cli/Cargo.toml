@@ -14,6 +14,10 @@ path = "src/lib.rs"
 name = "1panel-agent-cli"
 path = "src/main.rs"
 
+[[bin]]
+name = "1panel-mcp"
+path = "src/bin/mcp.rs"
+
 [dependencies]
 clap = { version = "4", features = ["derive", "env"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "multipart"] }
@@ -31,6 +35,10 @@ percent-encoding = "2"
 md5 = "0.7"
 hmac = "0.12"
 sha2 = "0.10"
+# MCP over HTTP:官方 Rust SDK + axum 承载
+rmcp = { version = "3", default-features = false, features = ["server", "transport-streamable-http-server"] }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

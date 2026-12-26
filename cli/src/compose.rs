@@ -44,7 +44,7 @@ pub fn redact_env(env: &str) -> String {
         .join("\n")
 }
 
-fn redact_item(item: &Value, show_secret: bool) -> Value {
+pub(crate) fn redact_item(item: &Value, show_secret: bool) -> Value {
     let mut item = item.clone();
     if !show_secret {
         if let Some(env) = item["env"].as_str() {
@@ -56,7 +56,7 @@ fn redact_item(item: &Value, show_secret: bool) -> Value {
 
 // ===================== 查询 =====================
 
-fn search(client: &PanelClient, info: &str) -> Result<Vec<Value>> {
+pub(crate) fn search(client: &PanelClient, info: &str) -> Result<Vec<Value>> {
     let mut all = Vec::new();
     for page in 1..=20 {
         let body = json!({ "page": page, "pageSize": 100, "info": info, "excludeAppStore": false });
@@ -73,7 +73,7 @@ fn search(client: &PanelClient, info: &str) -> Result<Vec<Value>> {
 }
 
 /// 按名称精确查找;找不到时列出可用名称。
-fn find(client: &PanelClient, name: &str) -> Result<Value> {
+pub(crate) fn find(client: &PanelClient, name: &str) -> Result<Value> {
     let hits = search(client, name)?;
     if let Some(hit) = hits.iter().find(|c| str_of(c, "name") == name) {
         return Ok(hit.clone());
@@ -169,7 +169,7 @@ pub fn info(profile: &str, name: &str, show_secret: bool, json_out: bool) -> Res
 // ===================== 新建前预检 =====================
 
 /// 新建用的目录名/项目名:优先 `--name`,否则取 yaml 的顶层 `name:`。
-fn project_name(name: Option<&str>, yaml: &str) -> Result<String> {
+pub(crate) fn project_name(name: Option<&str>, yaml: &str) -> Result<String> {
     if let Some(n) = name.map(str::trim).filter(|n| !n.is_empty()) {
         return Ok(n.to_string());
     }
@@ -208,7 +208,8 @@ fn read_env_file(path: Option<&str>) -> Result<Option<String>> {
     path.map(crate::payload::read_text).transpose()
 }
 
-fn submit_and_wait(client: &PanelClient, path: &str, body: &Value, task_id: &str, wait: bool, timeout: u64) -> Result<()> {
+/// 提交异步任务并确认面板接受(不等待、不打印),供 MCP 复用。
+pub(crate) fn submit(client: &PanelClient, path: &str, body: &Value) -> Result<()> {
     let resp = client.post_json_t(path, body, Some(LONG_TIMEOUT_SECS))?;
     let status = resp.status().as_u16();
     let text = resp.text().unwrap_or_default();
@@ -216,6 +217,11 @@ fn submit_and_wait(client: &PanelClient, path: &str, body: &Value, task_id: &str
     if !ok {
         return Err(crate::commands::panel_error(status, &text, path));
     }
+    Ok(())
+}
+
+fn submit_and_wait(client: &PanelClient, path: &str, body: &Value, task_id: &str, wait: bool, timeout: u64) -> Result<()> {
+    submit(client, path, body)?;
 
     println!("已提交,任务 ID: {task_id}");
     if !wait {
@@ -267,7 +273,7 @@ pub struct UpdateOptions {
 }
 
 /// 组装 compose/update 请求体:写入主文件,保留原 env(除非显式给了 env 文件)。
-fn update_body(item: &Value, yaml: &str, env: Option<String>, force_pull: bool, task_id: &str) -> Result<Value> {
+pub(crate) fn update_body(item: &Value, yaml: &str, env: Option<String>, force_pull: bool, task_id: &str) -> Result<Value> {
     let name = str_of(item, "name");
     let config = str_of(item, "configFile");
     if config.is_empty() {

@@ -80,7 +80,7 @@ fn print_page_footer(shown: usize, total: i64, opts: &PageOptions, pages: i64) {
 // ===================== 操作日志 =====================
 
 /// 面板操作日志 status 取值为 Success / Failed;接受小写输入。
-fn normalize_status(raw: &str) -> Result<String> {
+pub(crate) fn normalize_status(raw: &str) -> Result<String> {
     match raw.trim().to_lowercase().as_str() {
         "" => Ok(String::new()),
         "success" => Ok("Success".to_string()),
@@ -250,6 +250,38 @@ fn read_tail(client: &PanelClient, kind: &str, body: &Value, lines: i64) -> Resu
         out = prev_lines;
     }
     Ok((out, last))
+}
+
+/// 读日志尾部并返回结构化结果(与 `logs tail --json` 同一份结构)。
+pub(crate) fn tail_doc(client: &PanelClient, target: &str, lines: i64) -> Result<Value> {
+    if lines < 1 {
+        return Err(anyhow!("lines 必须是正整数"));
+    }
+
+    let target = parse_target(target)?;
+    let (kind, body, label) = match &target {
+        Target::System(date) => ("system", json!({ "name": date }), format!("system:{date}")),
+        Target::Website(domain, file) => {
+            let id = find_website_id(client, domain)?;
+            (
+                "website",
+                json!({ "id": id, "name": file }),
+                format!("website:{domain}/{file}"),
+            )
+        }
+    };
+
+    let (out, meta) = match read_tail(client, kind, &body, lines) {
+        Ok(r) => r,
+        Err(e) => return Err(explain_tail_error(client, &target, e)),
+    };
+
+    Ok(json!({
+        "target": label,
+        "path": meta["path"],
+        "totalLines": meta["totalLines"],
+        "lines": out,
+    }))
 }
 
 pub fn tail(profile: &str, target: &str, lines: i64, json_out: bool) -> Result<()> {

@@ -21,7 +21,7 @@ use crate::output::{emit_json, human_bytes};
 use crate::session::resolve;
 use crate::task;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct ContainerItem {
     pub name: String,
     pub image: String,
@@ -321,6 +321,100 @@ fn record_history(plan: &Plan, task_id: &str, force_pull: bool) {
         "names": plan.names,
         "targetImage": plan.image,
         "previousImage": plan.previous,
+        "forcePull": force_pull,
+    });
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(f, "{record}");
+    }
+}
+
+// ===================== MCP 复用入口 =====================
+
+/// 校验容器并给出升级计划(同镜像合并成一次提交),不提交任何变更。
+pub(crate) fn plan_upgrade(
+    client: &PanelClient,
+    names: &[String],
+    image: Option<&str>,
+) -> Result<Vec<Value>> {
+    if names.is_empty() {
+        return Err(anyhow!("请至少指定一个容器名"));
+    }
+    let all = search(client, "")?;
+    if all.is_empty() {
+        return Err(anyhow!("面板上没有查询到任何容器"));
+    }
+
+    let mut selected = Vec::new();
+    for name in names {
+        match all.iter().find(|c| &c.name == name) {
+            Some(c) => selected.push(c.clone()),
+            None => return Err(anyhow!("未找到容器 {name}")),
+        }
+    }
+
+    let mut plans: Vec<Plan> = Vec::new();
+    for c in &selected {
+        let target = match image {
+            Some(img) => img.trim().to_string(),
+            None => {
+                if c.image.contains("sha256:") {
+                    return Err(anyhow!(
+                        "容器 {} 当前镜像是 sha256 摘要({}),无法沿用;请显式指定 image",
+                        c.name,
+                        c.image
+                    ));
+                }
+                c.image.clone()
+            }
+        };
+        if target.is_empty() {
+            return Err(anyhow!("容器 {} 的目标镜像为空,请指定 image", c.name));
+        }
+        match plans.iter_mut().find(|p| p.image == target) {
+            Some(p) => {
+                p.names.push(c.name.clone());
+                p.has_update = p.has_update || c.has_update;
+            }
+            None => plans.push(Plan {
+                image: target,
+                names: vec![c.name.clone()],
+                previous: c.image.clone(),
+                has_update: c.has_update,
+            }),
+        }
+    }
+
+    Ok(plans
+        .iter()
+        .map(|p| {
+            let from_app: Vec<&str> = selected
+                .iter()
+                .filter(|c| p.names.contains(&c.name) && c.is_from_app)
+                .map(|c| c.name.as_str())
+                .collect();
+            json!({
+                "image": p.image,
+                "names": p.names,
+                "previousImage": p.previous,
+                "hasUpdate": p.has_update,
+                "fromAppStore": from_app,
+            })
+        })
+        .collect())
+}
+
+/// 记录升级前状态,便于事后追查;目录不可写时静默跳过。
+pub(crate) fn record_upgrade(plan: &Value, task_id: &str, force_pull: bool) {
+    let Ok(dir) = crate::session::config_root() else {
+        return;
+    };
+    let path = dir.join("upgrade-history.jsonl");
+    let record = json!({
+        "at": crate::config::now_string(),
+        "taskID": task_id,
+        "names": plan["names"],
+        "targetImage": plan["image"],
+        "previousImage": plan["previousImage"],
         "forcePull": force_pull,
     });
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {

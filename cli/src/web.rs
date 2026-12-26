@@ -92,6 +92,11 @@ fn get_website(client: &PanelClient, domain: &str) -> Result<WebsiteItem> {
     find_website(client, domain)
 }
 
+/// 域名对应的网站 ID(MCP 复用入口)。
+pub(crate) fn website_id(client: &PanelClient, domain: &str) -> Result<u64> {
+    Ok(get_website(client, domain)?.id)
+}
+
 pub fn list(profile: &str) -> Result<()> {
     let session = resolve(profile)?;
     let client = PanelClient::from_session(&session)?;
@@ -303,7 +308,7 @@ pub fn ssl(profile: &str, domain: &str, opts: &SslOptions) -> Result<()> {
     Ok(())
 }
 
-fn find_or_create_acme(client: &PanelClient, email: &str) -> Result<u64> {
+pub(crate) fn find_or_create_acme(client: &PanelClient, email: &str) -> Result<u64> {
     let body = json!({"page": 1, "pageSize": 50});
     let resp: Value = client
         .post_json("api/v2/websites/acme/search", &body)?
@@ -448,7 +453,7 @@ pub struct CreateOptions {
     pub remark: Option<String>,
 }
 
-fn new_uuid() -> String {
+pub(crate) fn new_uuid() -> String {
     let mut b = [0u8; 16];
     rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut b);
     b[6] = (b[6] & 0x0f) | 0x40;
@@ -464,7 +469,7 @@ fn new_uuid() -> String {
     )
 }
 
-fn find_openresty_install(client: &PanelClient) -> Result<u64> {
+pub(crate) fn find_openresty_install(client: &PanelClient) -> Result<u64> {
     let body = json!({"page": 1, "pageSize": 100, "name": "openresty", "type": "", "tags": []});
     let resp: Value = client
         .post_json("api/v2/apps/installed/search", &body)?
@@ -487,7 +492,7 @@ fn find_openresty_install(client: &PanelClient) -> Result<u64> {
     ))
 }
 
-fn find_default_website_group(client: &PanelClient) -> Result<u64> {
+pub(crate) fn find_default_website_group(client: &PanelClient) -> Result<u64> {
     let body = json!({"type": "website"});
     let resp: Value = client
         .post_json("api/v2/core/groups/search", &body)?

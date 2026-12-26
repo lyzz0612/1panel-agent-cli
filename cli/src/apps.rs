@@ -673,3 +673,101 @@ pub fn password(profile: &str, name: &str, value: &str) -> Result<()> {
     println!("可通过 apps info {name} 查看最新的连接信息");
     Ok(())
 }
+
+// ===================== MCP 复用入口 =====================
+// 与上面的 CLI 入口走同一套面板请求,但不打印,直接返回结构化数据。
+
+/// 已安装应用的 (安装 ID, appKey)。
+pub(crate) fn installed_ref(client: &PanelClient, name: &str) -> Result<(u64, String)> {
+    let installed = find_installed(client, name)?;
+    Ok((installed.id, installed.app_key))
+}
+
+/// 已安装应用详情,含数据库 / Redis 连接信息与环境变量。
+pub(crate) fn info_doc(client: &PanelClient, name: &str) -> Result<Value> {
+    let installed = find_installed(client, name)?;
+    let detail = get_install_info(client, installed.id)?;
+
+    let mut doc = json!({
+        "name": detail.name,
+        "key": detail.app_key,
+        "version": detail.version,
+        "status": detail.status,
+        "container": detail.container,
+        "composePath": detail.compose_path,
+        "env": detail.env,
+    });
+
+    let is_db = matches!(
+        detail.app_key.as_str(),
+        "mysql" | "mariadb" | "redis" | "mongodb" | "postgresql" | "sqlite" | "clickhouse"
+    );
+    if is_db {
+        if let Ok(conn) = get_conn_info(client, &detail.app_key, name) {
+            let username = if conn.username.is_empty()
+                && matches!(detail.app_key.as_str(), "mysql" | "mariadb")
+            {
+                "root".to_string()
+            } else {
+                conn.username.clone()
+            };
+            doc["connection"] = json!({
+                "port": conn.port,
+                "username": username,
+                "password": conn.password,
+                "container": conn.container_name,
+            });
+        }
+    }
+    Ok(doc)
+}
+
+/// 组装安装请求(不提交):返回 (taskID, 版本, 请求体)。
+pub(crate) fn install_plan(
+    client: &PanelClient,
+    name: &str,
+    version: Option<&str>,
+    params: &[(String, String)],
+) -> Result<(String, String, Value)> {
+    let app = get_app(client, name)?;
+    if app.installed {
+        return Err(anyhow!("应用 {name} 已安装"));
+    }
+    if app.versions.is_empty() {
+        return Err(anyhow!("应用 {name} 没有可用版本"));
+    }
+    let version = version
+        .map(str::to_string)
+        .unwrap_or_else(|| app.versions[0].clone());
+    let detail = get_app_detail(client, app.id, &version)?;
+
+    let mut merged = Map::new();
+    for f in &detail.params.form_fields {
+        if !f.env_key.is_empty() {
+            merged.insert(f.env_key.clone(), f.default.clone());
+        }
+    }
+    for (k, v) in params {
+        merged.insert(k.clone(), parse_value(v));
+    }
+
+    let task_id = new_uuid();
+    let body = json!({
+        "appDetailId": detail.id,
+        "params": merged,
+        "name": name,
+        "taskID": task_id,
+        "advanced": true,
+        "allowPort": true,
+        "pullImage": true,
+        "cpuQuota": 0,
+        "memoryLimit": 0,
+        "memoryUnit": "M",
+        "containerName": "",
+        "editCompose": false,
+        "dockerCompose": "",
+        "gpuConfig": false,
+        "specifyIP": "",
+    });
+    Ok((task_id, version, body))
+}

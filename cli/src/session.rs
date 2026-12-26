@@ -499,6 +499,40 @@ pub fn effective(field: &crate::configcmd::Field, profile: Option<&Profile>) -> 
     (field.default.to_string(), Source::Default)
 }
 
+/// 只从环境变量构造会话,完全不读写 profile 文件。
+///
+/// MCP 服务跑在容器里,没有主目录、也没有 profile:凭据一律来自
+/// `PANEL_URL` / `PANEL_API_KEY` 等环境变量。
+pub fn from_env() -> Result<Session> {
+    use crate::configcmd::field;
+
+    let (raw_url, _) = effective(field("url"), None);
+    let (key, _) = effective(field("key"), None);
+    if raw_url.is_empty() || key.is_empty() {
+        let missing = match (raw_url.is_empty(), key.is_empty()) {
+            (true, true) => "PANEL_URL 与 PANEL_API_KEY",
+            (true, false) => "PANEL_URL",
+            _ => "PANEL_API_KEY",
+        };
+        return Err(anyhow!("缺少{missing}:MCP 服务的凭据只从环境变量读取"));
+    }
+
+    let (panel_url, _) = crate::config::split_url(&raw_url)?;
+    let (key_id, _) = effective(field("key-id"), None);
+    let (sign, _) = effective(field("sign"), None);
+    let (insecure, _) = effective(field("insecure"), None);
+    let (node, _) = effective(field("node"), None);
+    let (language, _) = effective(field("language"), None);
+
+    Ok(Session {
+        panel_url,
+        insecure: crate::config::parse_bool(&insecure).unwrap_or(false),
+        node,
+        language,
+        auth: ApiKeyAuth::new(key.trim().to_string(), key_id, sign),
+    })
+}
+
 /// 解析当前 profile 生效的凭据上下文。缺少面板地址或 API Key 时给出可照做的报错。
 pub fn resolve(profile: &str) -> Result<Session> {
     use crate::configcmd::field;
