@@ -1,31 +1,7 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+use panel_agent_cli::*;
 use std::path::PathBuf;
-
-mod apikey;
-mod apps;
-mod catalog;
-mod client;
-mod commands;
-mod config;
-mod configcmd;
-mod container;
-mod cronjob;
-mod dashboard;
-mod db;
-mod doctor;
-mod files;
-mod compose;
-mod firewall;
-mod keycmd;
-mod logs;
-mod output;
-mod payload;
-mod redis;
-mod session;
-mod skillcmd;
-mod task;
-mod web;
 
 use commands::ApiMethod;
 

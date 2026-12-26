@@ -6,6 +6,10 @@ description = "Agent-oriented CLI for the 1Panel panel: API Key auth, container 
 license = "MIT"
 repository = "https://github.com/lyzz0612/1panel-agent-cli"
 
+[lib]
+name = "panel_agent_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "1panel-agent-cli"
 path = "src/main.rs"
