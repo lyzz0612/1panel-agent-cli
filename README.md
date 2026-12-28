@@ -287,8 +287,8 @@ curl -sS "${H[@]}" -H "Mcp-Session-Id: $SID" "$URL" -d '{
 ### 镜像与 tag
 
 ```
-ghcr.io/lyzz0612/1panel-mcp:latest   # 手动触发或 master 上的构建
-ghcr.io/lyzz0612/1panel-mcp:edge     # mcp 分支每次提交
+ghcr.io/lyzz0612/1panel-mcp:latest   # mcp 分支最新一次构建
+ghcr.io/lyzz0612/1panel-mcp:edge     # 与 latest 同源,保留的别名
 ghcr.io/lyzz0612/1panel-mcp:sha-<7>  # 按提交定位,便于回滚
 ghcr.io/lyzz0612/1panel-mcp:2.1.2    # 打 v* tag 时的语义版本
 ```
