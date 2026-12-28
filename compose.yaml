@@ -15,6 +15,10 @@ services:
     container_name: 1panel-mcp
     restart: unless-stopped
     environment:
+      # 面板装在宿主机上时,容器里的 127.0.0.1 指向容器自己,不能填回环地址。
+      # 宿主机面板:https://host.docker.internal:8443
+      # 同 compose 网络里的面板:http://1panel:8080(用服务名)
+      # 另一台机器:https://192.168.1.10:8443
       PANEL_URL: ${PANEL_URL}
       PANEL_API_KEY: ${PANEL_API_KEY}
       PANEL_KEY_ID: ${PANEL_KEY_ID:-}
@@ -28,6 +32,10 @@ services:
       MCP_READONLY: ${MCP_READONLY:-false}
       # 反代或 NAS 访问时如需校验 Host 再打开
       # MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-}
+    # 让容器能用 host.docker.internal 指到宿主机(Linux 需要 Docker 20.10+;
+    # macOS / Windows 的 Docker Desktop 自带这个域名,写了也无副作用)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       # 默认只绑本机回环;要让局域网/远程客户端连接改成 "8787:8787" 并自行加 TLS
       - "127.0.0.1:8787:8787"

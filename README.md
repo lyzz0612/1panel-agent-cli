@@ -56,6 +56,7 @@
     <li><a href="#部署参考">部署参考</a>
       <ul>
         <li><a href="#镜像与-tag">镜像与 tag</a></li>
+        <li><a href="#容器怎么访问宿主机上的面板">容器怎么访问宿主机上的面板</a></li>
         <li><a href="#端口与网络">端口与网络</a></li>
         <li><a href="#反向代理与-tls">反向代理与 TLS</a></li>
         <li><a href="#不用-docker直接跑二进制">不用 Docker:直接跑二进制</a></li>
@@ -195,7 +196,7 @@ claude mcp add --transport http 1panel http://127.0.0.1:8787/mcp \
 
 | 变量 | 必填 | 说明 |
 |---|---|---|
-| `PANEL_URL` | 是 | 面板地址,带协议与端口;安全入口路径会自动去掉 |
+| `PANEL_URL` | 是 | 面板地址,带协议与端口;安全入口路径会自动去掉。**面板在宿主机时用 `host.docker.internal`,不能写 `127.0.0.1`** |
 | `PANEL_API_KEY` | 是 | 面板「设置 → API 接口」创建的 key |
 | `PANEL_KEY_ID` | 否 | 旧版面板需要 |
 | `PANEL_KEY_SIGN` | 否 | `md5` / `hmac`;旧版面板需要,新版留空 |
@@ -295,6 +296,39 @@ ghcr.io/lyzz0612/1panel-mcp:2.1.2    # 打 v* tag 时的语义版本
 
 多架构(`linux/amd64` + `linux/arm64`),NAS 上的 arm64 直接可用。运行镜像基于 distroless:**没有 shell**,`docker exec` 进去也敲不了命令,排障靠日志与 `/healthz`。
 
+### 容器怎么访问宿主机上的面板
+
+**容器里的 `127.0.0.1` 是容器自己,不是宿主机。** 所以面板装在宿主机上时,`PANEL_URL` 不能填 `https://127.0.0.1:8443`。三种做法:
+
+| 做法 | `PANEL_URL` | 适用 | 代价 |
+|---|---|---|---|
+| `host.docker.internal`(推荐) | `https://host.docker.internal:8443` | Linux(Docker 20.10+)、macOS、Windows | 无;compose 模板已内置 `host-gateway` 映射 |
+| 宿主机局域网 IP | `https://192.168.1.10:8443` | 任意平台,面板监听 `0.0.0.0` 且防火墙放行 | IP 变了要改配置 |
+| `network_mode: host` | `https://127.0.0.1:8443` | 仅 Linux | 容器与宿主机共享网络栈,`ports` 映射失效,`MCP_PORT` 直接占宿主机端口 |
+
+`compose.yaml` 里已经带好这一行,不用额外操作:
+
+```yaml
+extra_hosts:
+  - "host.docker.internal:host-gateway"
+```
+
+面板走 HTTPS 且是自签证书时,再补 `PANEL_INSECURE=true`。
+
+**接着要处理面板侧的 IP 白名单**——面板看到的来源 IP 不是你的电脑,而是容器出网的地址:
+
+```sh
+# bridge 网络(默认):看容器所在网络的网关,通常是 172.17.0.1 或 172.18.0.1
+docker inspect 1panel-mcp \
+  --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} gateway={{$v.Gateway}}{{"\n"}}{{end}}'
+
+# host 网络:来源就是 127.0.0.1 或宿主机 LAN 地址
+```
+
+把拿到的网关地址加进面板「设置 → API 接口」中该 key 的 **IP 白名单**(必填项,不能留空)。如果面板另外还开了授权 IP / 系统防火墙只放行特定来源,同样要把这个地址加上。
+
+验证顺序:先 `curl http://127.0.0.1:8787/healthz` 确认服务活着,再在客户端调用 `system.health`——返回面板版本说明链路通;报 `ErrApiConfigKeyIpInvalid` 之类就是白名单没加对。
+
 ### 端口与网络
 
 - 默认只绑 `127.0.0.1:8787`,即只有宿主机能连。这是刻意的:token 走明文 HTTP。
@@ -371,10 +405,11 @@ sed -i 's#:latest#:sha-1e3f194#' compose.yaml && docker compose up -d
 |---|---|
 | 启动即退出,提示缺少 `MCP_TOKEN` | 必填项没给;`openssl rand -hex 32` 生成一个 |
 | 启动即退出,提示缺少 `PANEL_URL` / `PANEL_API_KEY` | 凭据没注入,检查 `docker compose config` 展开结果 |
-| `/healthz` 通,但工具调用报连接失败 | 容器到面板不通,或 `PANEL_INSECURE` 没开而面板是自签证书 |
+| `/healthz` 通,但工具调用报连接失败 | `PANEL_URL` 写成了 `127.0.0.1`(容器里指容器自己),改 `host.docker.internal`;或容器到面板不通,或面板是自签证书而 `PANEL_INSECURE` 没开 |
 | 调用返回 `401` | `Authorization: Bearer` 的 token 与服务端不一致 |
 | 调用返回 403 `Host header is not allowed` | 设了 `MCP_ALLOWED_HOSTS`,但当前访问域名不在列表里 |
 | 面板返回 `ErrApiConfigKeyTimeInvalid` | key 的有效期窗口太小或本机时钟偏差大 |
+| 面板返回 `ErrApiConfigKeyIpInvalid` 或直接 403 | API Key 的 IP 白名单里没有容器出网的网关地址,见上文「容器怎么访问宿主机上的面板」 |
 | 写工具“未知工具” | 服务是只读模式(`MCP_READONLY=true`),写工具被隐藏 |
 | 升级类操作马上返回 `taskID` 就结束 | 设计如此,用 `task.wait` 跟到终态 |
 
